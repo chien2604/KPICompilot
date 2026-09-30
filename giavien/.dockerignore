@@ -1,0 +1,14 @@
+.git
+.gitignore
+.env
+.env.docker
+*.pdf
+!qd_ban_hanh_tieu_chi_335_2026020260615104129128_Signed.pdf
+frontend
+backend/.env
+backend/.venv
+backend/**/__pycache__
+backend/**/*.pyc
+backend/storage/uploads/*
+backend/storage/kuzu_db/*
+backend/storage/imports/*

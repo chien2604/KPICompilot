@@ -1,0 +1,143 @@
+name: gia-vien-kpi
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    command: ["postgres", "-c", "port=5433"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kpi_gia_vien}
+      POSTGRES_USER: ${POSTGRES_USER:-kpi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    expose:
+      - "5433"
+    ports:
+      - "127.0.0.1:5434:5433"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB} -p 5433",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      - backend_network
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-kpi}:${POSTGRES_PASSWORD}@postgres:5433/${POSTGRES_DB:-kpi_gia_vien}
+      STORAGE_DIR: /app/storage
+      UPLOAD_DIR: /app/storage/uploads
+      KUZU_DB_PATH: /app/storage/kuzu_db
+      HF_HOME: /app/storage/huggingface
+      EASYOCR_MODULE_PATH: /app/storage/easyocr
+      IMPORT_DIR: /app/storage/imports
+      PERSONNEL_IMPORT_PATH: /app/import-data/personnel.xlsx
+      WORK_CATALOG_IMPORT_PATH: /app/import-data/work-catalog.xlsx
+      DECISION_IMPORT_PATH: /app/import-data/decision283.pdf
+      INDIVIDUAL_KPI_IMPORT_PATH: /app/import-data/nguyen-huu-tung-kpi.docx
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:81}
+    expose:
+      - "8018"
+    volumes:
+      - backend_storage:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8018/health', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    networks:
+      - backend_network
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+    restart: unless-stopped
+    expose:
+      - "81"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - backend_network
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "81:81"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--quiet",
+          "--tries=1",
+          "--spider",
+          "http://127.0.0.1:81/nginx-health",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - backend_network
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  postgres_data:
+  backend_storage:
+
+networks:
+  backend_network:
+    driver: bridge
