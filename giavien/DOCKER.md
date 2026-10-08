@@ -7,11 +7,26 @@ Hệ thống được đóng gói thành bốn service. Docker Nginx là điểm
 | `nginx` | Gateway HTTP | Host `81` → container `81` |
 | `frontend` | React build + Nginx nội bộ | `frontend:81` |
 | `backend` | FastAPI + AI/GraphRAG nội bộ | `backend:8018` |
-| `postgres` | PostgreSQL 16 + pgvector | `postgres:5433`; host chỉ tại `127.0.0.1:5434` |
+| `postgres` | PostgreSQL 16 + pgvector | `postgres:5433`; host chỉ tại `127.0.0.1:5435` |
+
+PDF scan được nhận dạng qua PaddleOCR-VL 1.6 trong repo `../../OCR` trên cổng
+`9292`. Khởi động OCR trước khi đồng bộ chatbot hoặc nhập PDF scan:
+
+```bash
+cd ../../OCR
+docker compose up -d --build ocr-vl16
+curl http://localhost:9292/api/health
+cd ../KPICompilot/giavien
+```
+
+Backend trong Docker gọi `http://host.docker.internal:9292` qua cổng host;
+backend chạy trực tiếp trên máy gọi `http://localhost:9292`. Có thể đổi địa chỉ
+qua `OCR_API_URL`. API OCR trả văn bản theo trang và giữ dữ liệu job trong
+`../../OCR/web_data`.
 
 Nginx chuyển `/` tới frontend và giữ nguyên `/api` khi chuyển request tới backend.
 Frontend và backend không công bố cổng trực tiếp lên host. PostgreSQL chỉ mở
-cổng `5434` trên địa chỉ vòng lặp để backend chạy local kết nối.
+cổng `5435` trên địa chỉ vòng lặp để backend chạy local kết nối.
 
 ## 1. Yêu cầu máy chủ
 
@@ -138,7 +153,7 @@ Truy cập qua HTTP:
 Backend tự chờ PostgreSQL, tạo extension `vector`, tạo schema và chạy toàn bộ
 migration mỗi lần container khởi động. Sau khi đã nhập dữ liệu Gia Viên, chạy
 `docker compose --env-file .env.docker exec backend python -m scripts.sync_chatbot_knowledge`
-để lập chỉ mục BGE-M3 lần đầu.
+để lập chỉ mục `voyageai/voyage-4` lần đầu (cần `OPENAI_API_KEY` OpenRouter trong `.env.docker`).
 
 > Không chạy lại `scripts/import_personnel.py` trên hệ thống đang có dữ liệu nếu
 > chưa sao lưu. Script này chủ động reset nhiệm vụ, minh chứng, KPI, báo cáo và
@@ -238,10 +253,10 @@ docker compose --env-file .env.docker logs --tail=200 nginx
 Kiểm tra cổng đang được sử dụng:
 
 ```bash
-sudo ss -ltnp | grep -E ':(81|5434)\b'
+sudo ss -ltnp | grep -E ':(81|5435)\b'
 ```
 
-Nếu cổng `81` hoặc `5434` bị chiếm, xác định tiến trình đang dùng cổng
+Nếu cổng `81` hoặc `5435` bị chiếm, xác định tiến trình đang dùng cổng
 đó trước khi chạy Compose. Các biến cũ `PUBLIC_PORT`, `FRONTEND_PORT`, `BACKEND_PORT`,
 `POSTGRES_PORT` và `*_BIND_ADDRESS` không còn được sử dụng.
 

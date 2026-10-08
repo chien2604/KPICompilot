@@ -12,7 +12,7 @@ services:
     expose:
       - "5433"
     ports:
-      - "127.0.0.1:5434:5433"
+      - "127.0.0.1:5435:5433"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -46,7 +46,7 @@ services:
       UPLOAD_DIR: /app/storage/uploads
       KUZU_DB_PATH: /app/storage/kuzu_db
       HF_HOME: /app/storage/huggingface
-      EASYOCR_MODULE_PATH: /app/storage/easyocr
+      OCR_API_URL: ${OCR_API_URL:-http://host.docker.internal:9292}
       IMPORT_DIR: /app/storage/imports
       PERSONNEL_IMPORT_PATH: /app/import-data/personnel.xlsx
       WORK_CATALOG_IMPORT_PATH: /app/import-data/work-catalog.xlsx
@@ -55,6 +55,8 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:81}
     expose:
       - "8018"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - backend_storage:/app/storage
     depends_on:

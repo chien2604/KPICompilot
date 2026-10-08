@@ -3,14 +3,11 @@ import { apiClient } from "./client";
 export const reportApi = {
   list: () => apiClient.get("/reports").then((res) => res.data),
 
-  // QUAN TRỌNG: sinh báo cáo gọi LLM, có thể retry 1 lần nếu LLM trả sai format
-  // (xem ai_layer/report_generator.py ở backend) — tổng thời gian có thể vượt
-  // quá timeout mặc định 30s của apiClient, khiến axios tự huỷ request dù
-  // backend vẫn chạy tiếp và lưu DB thành công (đây là lý do "F5 mới thấy").
-  // Dùng timeout riêng dài hơn (120s) CHỈ cho request này.
+  // Sinh báo cáo có thể lâu hơn các API khác; sau timeout giao diện sẽ theo dõi
+  // danh sách báo cáo cho đến khi backend lưu xong, không yêu cầu tải lại trang.
   generate: (payload) =>
     apiClient
-      .post("/reports/generate", payload, { timeout: 120000 })
+      .post("/reports/generate", payload, { timeout: 300000 })
       .then((res) => res.data),
 
   update: (id, content) =>

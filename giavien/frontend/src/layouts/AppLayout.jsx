@@ -124,8 +124,8 @@ export default function AppLayout() {
     { key: `/employees/${userId}`, icon: <TeamOutlined />, label: "Hồ sơ" },
     { key: "/tasks", icon: <ProjectOutlined />, label: "Công việc" },
     { key: "/evidences", icon: <FileSearchOutlined />, label: "Minh chứng" },
-    { key: `/kpi/${userId}`, icon: <FileDoneOutlined />, label: "AI đánh giá" },
-    { key: "/copilot", icon: <RobotOutlined />, label: "AI Copilot" },
+    { key: `/kpi/${userId}`, icon: <FileDoneOutlined />, label: "Đánh giá" },
+    { key: "/copilot", icon: <RobotOutlined />, label: "Trợ lý" },
     { key: "/reports", icon: <ProfileOutlined />, label: "Báo cáo" },
     ...(isAdmin
       ? [
@@ -153,7 +153,7 @@ export default function AppLayout() {
           width={232}
           collapsedWidth={72}
           collapsed={collapsed}
-          className="app-sidebar"
+          className={`app-sidebar ${collapsed ? "app-sidebar--collapsed" : ""}`}
         >
           <div
             className={`sidebar-brand ${collapsed ? "sidebar-brand--collapsed" : ""}`}
@@ -161,12 +161,10 @@ export default function AppLayout() {
             <span className="sidebar-brand__seal">
               <BrandMark title="Biểu trưng Gia Viên" />
             </span>
-            {!collapsed && (
-              <span className="sidebar-brand__copy">
-                <strong>UBND PHƯỜNG GIA VIÊN</strong>
-                <small>AI KPI Copilot · Gia Viên</small>
-              </span>
-            )}
+            <span className="sidebar-brand__copy" aria-hidden={collapsed}>
+              <strong>UBND PHƯỜNG GIA VIÊN</strong>
+              <small>KPI Copilot · Gia Viên</small>
+            </span>
           </div>
           <Menu
             theme="dark"
@@ -186,12 +184,10 @@ export default function AppLayout() {
                 icon={<UserOutlined />}
                 className="sidebar-account__avatar"
               />
-              {!collapsed && (
-                <span className="sidebar-account__copy">
-                  <strong>{user?.full_name}</strong>
-                  <small>{levelInfo.label}</small>
-                </span>
-              )}
+              <span className="sidebar-account__copy" aria-hidden={collapsed}>
+                <strong>{user?.full_name}</strong>
+                <small>{levelInfo.label}</small>
+              </span>
             </div>
             <Tooltip
               title={collapsed ? "Mở rộng menu" : "Thu gọn menu"}
@@ -204,7 +200,12 @@ export default function AppLayout() {
                 aria-label={collapsed ? "Mở rộng menu" : "Thu gọn menu"}
               >
                 {collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-                {!collapsed && <span>Thu gọn</span>}
+                <span
+                  className="sidebar-collapse-btn__text"
+                  aria-hidden={collapsed}
+                >
+                  Thu gọn
+                </span>
               </button>
             </Tooltip>
           </div>
@@ -219,7 +220,7 @@ export default function AppLayout() {
             </span>
             <span>
               <strong>UBND PHƯỜNG GIA VIÊN</strong>
-              <small>AI KPI Copilot · Gia Viên</small>
+              <small>KPI Copilot · Gia Viên</small>
             </span>
           </div>
         }

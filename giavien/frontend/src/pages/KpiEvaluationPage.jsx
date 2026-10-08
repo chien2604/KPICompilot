@@ -21,7 +21,6 @@ import {
   BulbOutlined,
   CheckCircleOutlined,
   ReloadOutlined,
-  RobotOutlined,
   SaveOutlined,
   UserOutlined,
 } from "@ant-design/icons";
@@ -377,10 +376,10 @@ export default function KpiEvaluationPage() {
                 <Col xs={24} xl={6}>
                   <Card className="kpi-assistant-card">
                     <div className="kpi-assistant-card__robot">
-                      <RobotOutlined />
+                      <BulbOutlined />
                     </div>
                     <Typography.Title level={5}>
-                      AI Copilot gợi ý
+                      Gợi ý đánh giá
                     </Typography.Title>
                     {missingInputs.length ? (
                       <Alert
@@ -402,7 +401,9 @@ export default function KpiEvaluationPage() {
                       <span>
                         Đối chiếu kết quả nhiệm vụ và minh chứng kèm theo.
                       </span>
-                      <span>AI chỉ giải thích, không tự sửa điểm đã nhập.</span>
+                      <span>
+                        Gợi ý chỉ để tham khảo, không tự sửa điểm đã nhập.
+                      </span>
                     </div>
                   </Card>
                 </Col>

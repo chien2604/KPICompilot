@@ -137,7 +137,7 @@ def update_report(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict:
-    """Sửa nội dung báo cáo (tính năng Edit) — nhận toàn bộ Markdown mới."""
+    """Lưu nội dung Markdown hoặc HTML từ trình soạn thảo báo cáo."""
     report = _get_report_or_404(report_id, db, current_user)
     updated = ReportService(db).update_content(report, payload.content)
     return report_to_dict(updated)

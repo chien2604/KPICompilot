@@ -37,7 +37,13 @@ def can_view_user(viewer: User, target: User) -> bool:
     return False
 
 
-def can_assign_to(assigner: User, target: User) -> bool:
+def can_assign_to(
+    assigner: User,
+    target: User,
+    *,
+    require_active_target: bool = True,
+    allow_whole_unit_code: bool = False,
+) -> bool:
     """Kiểm tra tuyến quản lý và lĩnh vực trước khi cho phép giao việc."""
 
     if assigner.id == target.id:
@@ -51,7 +57,7 @@ def can_assign_to(assigner: User, target: User) -> bool:
     if (
         target.organization_domain != "UBND"
         or not target.is_kpi_eligible
-        or not target.is_active
+        or (require_active_target and not target.is_active)
     ):
         return False
     if assigner.organization_role == UBND_AUTHORITY_ROLE:
@@ -65,7 +71,13 @@ def can_assign_to(assigner: User, target: User) -> bool:
         )
     if assigner.organization_role == UNIT_DEPUTY_ROLE:
         scope = assigner.management_scope_json or {}
-        if not scope.get("all_department"):
+        if (
+            not scope.get("all_department")
+            and not (
+                allow_whole_unit_code
+                and "TOAN_DON_VI" in scope.get("work_area_codes", [])
+            )
+        ):
             allowed_areas = set(scope.get("work_area_codes", []))
             target_areas = {area.area_code for area in target.work_areas}
             if not allowed_areas or not allowed_areas.intersection(target_areas):
@@ -83,13 +95,17 @@ def can_score(scorer: User, target: User) -> bool:
 def can_assign_task(assigner: User, target: User) -> bool:
     """Kiểm tra người giao có quyền tạo nhiệm vụ cho cán bộ mục tiêu hay không."""
 
-    return can_assign_to(assigner, target)
+    return can_assign_to(assigner, target, allow_whole_unit_code=True)
 
 
 def can_review_task_result(reviewer: User, target: User) -> bool:
     """Kiểm tra quyền đánh giá kết quả nhiệm vụ của cán bộ mục tiêu."""
 
-    return can_assign_to(reviewer, target)
+    return can_assign_to(
+        reviewer, target,
+        require_active_target=False,
+        allow_whole_unit_code=True,
+    )
 
 
 def can_verify_task_result(reviewer: User, target: User) -> bool:
@@ -123,13 +139,9 @@ def can_confirm_kpi(reviewer: User, target: User) -> bool:
 
 
 def get_assignable_users(assigner: User, all_users: list[User]) -> list[User]:
-    """Lọc danh sách cán bộ đang hoạt động mà người giao được phép chọn."""
+    """Lọc tài khoản đang hoạt động trong tuyến giao việc được phép."""
 
-    return [
-        user
-        for user in all_users
-        if user.is_active and can_assign_task(assigner, user)
-    ]
+    return [user for user in all_users if user.is_active and can_assign_task(assigner, user)]
 
 
 def get_visible_users(viewer: User, all_users: list[User]) -> list[User]:

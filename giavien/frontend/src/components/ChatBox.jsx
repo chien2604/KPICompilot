@@ -42,7 +42,7 @@ export default function ChatBox({
         {messages.length === 0 ? (
           <div className="chatbox2__empty">
             <RobotOutlined className="chatbox2__empty-icon" />
-            <div className="chatbox2__empty-title">AI KPI Copilot</div>
+            <div className="chatbox2__empty-title">Trợ lý công việc</div>
             <div className="chatbox2__empty-sub">
               Hỏi tôi về KPI, nhiệm vụ, hoặc hiệu suất cán bộ
             </div>

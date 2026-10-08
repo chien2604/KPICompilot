@@ -13,7 +13,7 @@ class ReportGenerateIn(BaseModel):
 
 
 class ReportContentUpdateIn(BaseModel):
-    """Payload cho tính năng Edit báo cáo. Sửa trực tiếp toàn bộ Markdown."""
+    """Payload sửa báo cáo, chấp nhận Markdown cũ hoặc HTML từ trình soạn thảo."""
 
     content: str
 

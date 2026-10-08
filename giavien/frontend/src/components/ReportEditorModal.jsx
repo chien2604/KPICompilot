@@ -1,29 +1,75 @@
-import { Alert, Input, Modal, Space, Tabs, Typography, message } from "antd";
 import { useEffect, useState } from "react";
+import { Button, Modal, Space, Tooltip, message } from "antd";
+import {
+  AlignCenterOutlined,
+  AlignLeftOutlined,
+  BoldOutlined,
+  ItalicOutlined,
+  OrderedListOutlined,
+  RedoOutlined,
+  TableOutlined,
+  UnderlineOutlined,
+  UndoOutlined,
+  UnorderedListOutlined,
+} from "@ant-design/icons";
+import { EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import { TableKit } from "@tiptap/extension-table";
+import TextAlign from "@tiptap/extension-text-align";
 import { marked } from "marked";
 
-const { Text } = Typography;
+function Tool({ title, active = false, disabled = false, onClick, children }) {
+  return (
+    <Tooltip title={title}>
+      <Button
+        type={active ? "primary" : "default"}
+        size="small"
+        disabled={disabled}
+        onClick={onClick}
+        aria-label={title}
+      >
+        {children}
+      </Button>
+    </Tooltip>
+  );
+}
 
-/** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
+/** Soạn thảo trực tiếp trên trang, rồi lưu HTML tương thích với bản xem và DOCX. */
 export default function ReportEditorModal({ open, report, onClose, onSave }) {
-  const [content, setContent] = useState("");
   const [saving, setSaving] = useState(false);
+  const [, setRevision] = useState(0);
+  const editor = useEditor({
+    extensions: [
+      StarterKit,
+      TableKit,
+      TextAlign.configure({
+        types: ["heading", "paragraph", "tableCell", "tableHeader"],
+      }),
+    ],
+    content: "",
+    onUpdate: () => setRevision((value) => value + 1),
+    onSelectionUpdate: () => setRevision((value) => value + 1),
+  });
 
   useEffect(() => {
-    if (report) {
-      setContent(report.content || "");
+    if (open && editor && report) {
+      editor.commands.setContent(marked.parse(report.content || ""), {
+        emitUpdate: false,
+      });
     }
-  }, [report]);
+  }, [open, editor, report?.id]);
 
-  /** Kiểm tra và lưu dữ liệu do người dùng nhập. */
   const save = async () => {
+    if (!editor) return;
     setSaving(true);
     try {
-      await onSave(content);
-      message.success("Đã lưu thay đổi báo cáo");
+      await onSave(editor.getHTML());
+      message.success("Đã lưu thay đổi báo cáo.");
       onClose();
     } catch (error) {
-      message.error("Không lưu được thay đổi báo cáo");
+      message.error(
+        error.response?.data?.detail || "Không lưu được thay đổi báo cáo.",
+      );
     } finally {
       setSaving(false);
     }
@@ -31,59 +77,123 @@ export default function ReportEditorModal({ open, report, onClose, onSave }) {
 
   return (
     <Modal
-      title="Chỉnh sửa báo cáo (Markdown)"
+      title="Chỉnh sửa báo cáo"
       open={open}
       onCancel={onClose}
-      width={820}
+      width={980}
       onOk={save}
       okText="Lưu thay đổi"
-      okButtonProps={{ loading: saving }}
+      okButtonProps={{ loading: saving, disabled: !editor }}
     >
-      <Space direction="vertical" size={12} style={{ width: "100%" }}>
-        <Alert
-          type="info"
-          showIcon
-          message="Sửa trực tiếp nội dung báo cáo bằng cú pháp Markdown thô. Giữ nguyên khối tiêu ngữ hành chính và cấu trúc các mục (## 1, ## 2...) để đảm bảo hiển thị đúng khi xem và xuất Word."
-        />
-        <Tabs
-          items={[
-            {
-              key: "edit",
-              label: "Mã Markdown",
-              children: (
-                <Input.TextArea
-                  value={content}
-                  onChange={(e) => setContent(e.target.value)}
-                  autoSize={{ minRows: 16, maxRows: 24 }}
-                  style={{
-                    fontFamily: "ui-monospace, monospace",
-                    fontSize: 13,
-                  }}
-                />
-              ),
-            },
-            {
-              key: "preview",
-              label: "Xem trước",
-              children: (
-                <div
-                  className="report-content"
-                  style={{
-                    border: "1px solid #e5e7eb",
-                    borderRadius: 8,
-                    padding: 16,
-                    maxHeight: 480,
-                    overflowY: "auto",
-                  }}
-                  dangerouslySetInnerHTML={{
-                    __html: marked.parse(content || ""),
-                  }}
-                />
-              ),
-            },
-          ]}
-        />
-      </Space>
+      <div
+        className="report-editor-toolbar"
+        role="toolbar"
+        aria-label="Định dạng báo cáo"
+      >
+        <Space size={6} wrap>
+          <Tool
+            title="Hoàn tác"
+            disabled={!editor?.can().undo()}
+            onClick={() => editor?.chain().focus().undo().run()}
+          >
+            <UndoOutlined />
+          </Tool>
+          <Tool
+            title="Làm lại"
+            disabled={!editor?.can().redo()}
+            onClick={() => editor?.chain().focus().redo().run()}
+          >
+            <RedoOutlined />
+          </Tool>
+          <span className="report-editor-toolbar__divider" />
+          <Tool
+            title="Tiêu đề mục"
+            active={editor?.isActive("heading", { level: 2 })}
+            onClick={() =>
+              editor?.chain().focus().toggleHeading({ level: 2 }).run()
+            }
+          >
+            H2
+          </Tool>
+          <Tool
+            title="Tiêu đề phụ"
+            active={editor?.isActive("heading", { level: 3 })}
+            onClick={() =>
+              editor?.chain().focus().toggleHeading({ level: 3 }).run()
+            }
+          >
+            H3
+          </Tool>
+          <Tool
+            title="Đậm"
+            active={editor?.isActive("bold")}
+            onClick={() => editor?.chain().focus().toggleBold().run()}
+          >
+            <BoldOutlined />
+          </Tool>
+          <Tool
+            title="Nghiêng"
+            active={editor?.isActive("italic")}
+            onClick={() => editor?.chain().focus().toggleItalic().run()}
+          >
+            <ItalicOutlined />
+          </Tool>
+          <Tool
+            title="Gạch chân"
+            active={editor?.isActive("underline")}
+            onClick={() => editor?.chain().focus().toggleUnderline().run()}
+          >
+            <UnderlineOutlined />
+          </Tool>
+          <span className="report-editor-toolbar__divider" />
+          <Tool
+            title="Danh sách ký hiệu"
+            active={editor?.isActive("bulletList")}
+            onClick={() => editor?.chain().focus().toggleBulletList().run()}
+          >
+            <UnorderedListOutlined />
+          </Tool>
+          <Tool
+            title="Danh sách số"
+            active={editor?.isActive("orderedList")}
+            onClick={() => editor?.chain().focus().toggleOrderedList().run()}
+          >
+            <OrderedListOutlined />
+          </Tool>
+          <Tool
+            title="Căn trái"
+            active={editor?.isActive({ textAlign: "left" })}
+            onClick={() => editor?.chain().focus().setTextAlign("left").run()}
+          >
+            <AlignLeftOutlined />
+          </Tool>
+          <Tool
+            title="Căn giữa"
+            active={editor?.isActive({ textAlign: "center" })}
+            onClick={() => editor?.chain().focus().setTextAlign("center").run()}
+          >
+            <AlignCenterOutlined />
+          </Tool>
+          <Tool
+            title="Chèn bảng"
+            onClick={() =>
+              editor
+                ?.chain()
+                .focus()
+                .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+                .run()
+            }
+          >
+            <TableOutlined />
+          </Tool>
+        </Space>
+      </div>
+      <div
+        className="report-editor-page report-content"
+        aria-label="Nội dung báo cáo"
+      >
+        <EditorContent editor={editor} />
+      </div>
     </Modal>
   );
 }

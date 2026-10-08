@@ -6,9 +6,10 @@ import logging
 import re
 from dataclasses import dataclass, field
 from io import BytesIO
+from time import perf_counter
 
 import requests
-from ai_layer.rag.embedding_client import get_embedding_client
+from ai_layer.rag.embedding_client import INDEX_MODEL, get_embedding_client
 from ai_layer.rag.kuzu_graph_store import KuzuGraphStore
 from core.config import get_settings
 from core.organization import UNIT_DEPUTY_ROLE, UNIT_HEAD_ROLE, UBND_AUTHORITY_ROLE
@@ -20,6 +21,7 @@ from db.models.rag import DocumentChunk, KnowledgeChunk
 from db.models.tasks import Task, TaskAssignment
 from db.models.users import User
 from pypdf import PdfReader
+from services.ocr_client import ocr_document
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -71,7 +73,7 @@ def may_create_task(user: User) -> bool:
 
 
 class ChatbotKnowledgeService:
-    """Duy trì chỉ mục BGE-M3 và ghép tìm kiếm lai với quan hệ Kùzu."""
+    """Duy trì chỉ mục Voyage và ghép tìm kiếm lai với quan hệ Kùzu."""
 
     def __init__(self, db: Session) -> None:
         """Lưu phiên dữ liệu; chỉ khởi tạo mô hình khi thực sự cần nhúng."""
@@ -123,11 +125,11 @@ class ChatbotKnowledgeService:
 
     @staticmethod
     def _ocr_pdf_pages(data: bytes, title: str) -> dict[int, str]:
-        """Dùng Docling/EasyOCR tiếng Việt khi PDF là bản scan không có lớp chữ."""
+        """Dùng PaddleOCR-VL API khi PDF là bản scan không có lớp chữ."""
 
         cache_dir = get_settings().import_dir / "ocr_cache"
         cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_path = cache_dir / f"{hashlib.sha256(data).hexdigest()}.json"
+        cache_path = cache_dir / f"vl16-{hashlib.sha256(data).hexdigest()}.json"
         if cache_path.is_file():
             try:
                 cached = json.loads(cache_path.read_text(encoding="utf-8"))
@@ -135,28 +137,7 @@ class ChatbotKnowledgeService:
             except (ValueError, TypeError, OSError):
                 LOGGER.warning("Cache OCR của %s không đọc được; sẽ nhận dạng lại.", title)
         try:
-            from docling.datamodel.base_models import DocumentStream, InputFormat
-            from docling.datamodel.pipeline_options import EasyOcrOptions, PdfPipelineOptions
-            from docling.document_converter import DocumentConverter, PdfFormatOption
-
-            options = PdfPipelineOptions(
-                do_ocr=True,
-                do_table_structure=False,
-                ocr_options=EasyOcrOptions(
-                    lang=["vi", "en"], force_full_page_ocr=True,
-                    use_gpu=False,
-                ),
-            )
-            converter = DocumentConverter(format_options={
-                InputFormat.PDF: PdfFormatOption(pipeline_options=options)
-            })
-            result = converter.convert(DocumentStream(
-                name="nguon-phap-ly.pdf", stream=BytesIO(data)
-            ))
-            pages = {
-                page_number: result.document.export_to_text(page_no=page_number)
-                for page_number in result.document.pages
-            }
+            pages = ocr_document(data, "nguon-phap-ly.pdf")
             cache_path.write_text(
                 json.dumps(pages, ensure_ascii=False), encoding="utf-8"
             )
@@ -325,6 +306,7 @@ class ChatbotKnowledgeService:
             row.source_key: row
             for row in self.db.query(KnowledgeChunk).filter(KnowledgeChunk.source_key.in_(keys))
         }
+        expected_model = INDEX_MODEL if get_settings().use_real_embeddings else "mock"
         changed = []
         for entry in entries:
             digest = hashlib.sha256(json.dumps(
@@ -332,7 +314,9 @@ class ChatbotKnowledgeService:
                  entry.user_id, entry.metadata], ensure_ascii=False,
                 sort_keys=True, default=str,
             ).encode("utf-8")).hexdigest()
-            if existing.get(entry.key) and existing[entry.key].metadata_json.get("content_hash") == digest:
+            if (existing.get(entry.key)
+                    and existing[entry.key].metadata_json.get("content_hash") == digest
+                    and existing[entry.key].metadata_json.get("model") == expected_model):
                 continue
             changed.append((entry, digest))
         if not changed:
@@ -352,7 +336,8 @@ class ChatbotKnowledgeService:
                 row.task_id = entry.task_id
                 row.user_id = entry.user_id
                 row.content = entry.content
-                row.metadata_json = {**entry.metadata, "content_hash": digest, "model": "BAAI/bge-m3"}
+                row.metadata_json = {**entry.metadata, "content_hash": digest,
+                                     "model": embedder.index_model}
                 row.embedding = vector
         if commit:
             self.db.commit()
@@ -364,7 +349,7 @@ class ChatbotKnowledgeService:
         """Đồng bộ tài liệu, bản ghi nghiệp vụ và quan hệ đồ thị theo nguồn chuẩn."""
 
         if not get_settings().use_real_embeddings:
-            raise RuntimeError("Chưa bật BGE-M3; không lập knowledge bằng embedding giả.")
+            raise RuntimeError("Chưa bật Voyage embedding; không lập knowledge bằng embedding giả.")
         entries = self.build_reference_entries() + self.build_operational_entries()
         updated = self.upsert_entries(entries)
         keys = {entry.key for entry in entries}
@@ -427,8 +412,10 @@ class ChatbotKnowledgeService:
     def retrieve(self, question: str, user: User, limit: int = 6) -> dict:
         """Lọc quyền trước tìm kiếm từ khóa/vectơ, rồi mở rộng đồ thị theo task hợp lệ."""
 
+        started = perf_counter()
+        stage_started = perf_counter()
         if not get_settings().use_real_embeddings:
-            raise RuntimeError("Chatbot Gia Viên cần BGE-M3 để truy xuất tri thức.")
+            raise RuntimeError("Chatbot Gia Viên cần Voyage embedding để truy xuất tri thức.")
         task_ids = authorized_task_ids(self.db, user)
         allowed_users = [user.id]
         if user.organization_role in MANAGER_ROLES:
@@ -441,14 +428,9 @@ class ChatbotKnowledgeService:
             and_(KnowledgeChunk.source_type.in_(["TASK", "EVIDENCE"]),
                  KnowledgeChunk.task_id.in_(task_ids)),
         )
-        vector = get_embedding_client().embed_query(question)
-        dense = (
-            self.db.query(KnowledgeChunk)
-            .filter(scope)
-            .order_by(KnowledgeChunk.embedding.cosine_distance(vector))
-            .limit(24)
-            .all()
-        )
+        scope_ms = (perf_counter() - stage_started) * 1000
+
+        stage_started = perf_counter()
         lexical_query = func.websearch_to_tsquery("simple", question)
         lexical = (
             self.db.query(KnowledgeChunk)
@@ -457,25 +439,64 @@ class ChatbotKnowledgeService:
             .limit(24)
             .all()
         )
+        lexical_ms = (perf_counter() - stage_started) * 1000
+
+        stage_started = perf_counter()
+        vector = None
+        try:
+            vector = get_embedding_client().embed_query(question)
+        except RuntimeError as error:
+            # Truy xuất từ khóa vẫn trả lời được khi OpenRouter embedding chậm hoặc
+            # gián đoạn; không để một dịch vụ phụ làm hỏng toàn bộ chatbot.
+            LOGGER.warning(
+                "Không lấy được query embedding; tiếp tục bằng tìm kiếm từ khóa: %s",
+                error,
+            )
+        embedding_ms = (perf_counter() - stage_started) * 1000
+
+        stage_started = perf_counter()
+        dense = []
+        if vector is not None:
+            dense = (
+                self.db.query(KnowledgeChunk)
+                .filter(
+                    scope,
+                    KnowledgeChunk.metadata_json["model"].astext == INDEX_MODEL,
+                )
+                .order_by(KnowledgeChunk.embedding.cosine_distance(vector))
+                .limit(24)
+                .all()
+            )
+        dense_ms = (perf_counter() - stage_started) * 1000
         fused: dict[int, tuple[KnowledgeChunk, float]] = {}
         for rows in (dense, lexical):
             for rank, row in enumerate(rows, start=1):
                 previous = fused.get(row.id, (row, 0.0))[1]
                 fused[row.id] = (row, previous + 1 / (60 + rank))
         ranked = [row for row, _ in sorted(fused.values(), key=lambda item: -item[1])[:limit]]
-        fresh_chunks = (
-            self.db.query(DocumentChunk)
-            .filter(DocumentChunk.task_id.in_(task_ids),
-                    DocumentChunk.metadata_json["model"].astext == "BAAI/bge-m3")
-            .order_by(DocumentChunk.embedding.cosine_distance(vector))
-            .limit(3).all()
-        )
+        stage_started = perf_counter()
+        fresh_chunks = []
+        if vector is not None and task_ids:
+            fresh_chunks = (
+                self.db.query(DocumentChunk)
+                .filter(
+                    DocumentChunk.task_id.in_(task_ids),
+                    DocumentChunk.metadata_json["model"].astext == INDEX_MODEL,
+                )
+                .order_by(DocumentChunk.embedding.cosine_distance(vector))
+                .limit(3)
+                .all()
+            )
+        fresh_ms = (perf_counter() - stage_started) * 1000
+
+        stage_started = perf_counter()
         graph = KuzuGraphStore(str(get_settings().kuzu_db_path))
         graph_context = []
         context_task_ids = [row.task_id for row in ranked if row.task_id in task_ids]
         context_task_ids.extend(row.task_id for row in fresh_chunks)
         for task_id in dict.fromkeys(context_task_ids):
             graph_context.extend(graph.find_task_context(task_id))
+        graph_ms = (perf_counter() - stage_started) * 1000
         sources = [
             {
                 "key": row.source_key,
@@ -498,6 +519,23 @@ class ChatbotKnowledgeService:
                 "uri": None, "task_id": chunk.task_id,
                 "metadata": {"evidence_id": evidence.id, "chunk_index": chunk.chunk_index},
             })
+        LOGGER.info(
+            "[RAG timing] total_ms=%.1f scope_ms=%.1f lexical_ms=%.1f "
+            "embedding_ms=%.1f dense_ms=%.1f fresh_ms=%.1f graph_ms=%.1f "
+            "vector_ok=%s lexical_hits=%d dense_hits=%d sources=%d question_chars=%d",
+            (perf_counter() - started) * 1000,
+            scope_ms,
+            lexical_ms,
+            embedding_ms,
+            dense_ms,
+            fresh_ms,
+            graph_ms,
+            vector is not None,
+            len(lexical),
+            len(dense),
+            len(sources),
+            len(question),
+        )
         return {
             "sources": sources,
             "graph": graph_context[:12],

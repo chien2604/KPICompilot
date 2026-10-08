@@ -20,8 +20,9 @@ import {
   MenuUnfoldOutlined,
   PlusOutlined,
 } from "@ant-design/icons";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { downloadBlob, reportApi } from "../api/reportApi";
+import { useAuth } from "../contexts/AuthContext";
 import ReportPreview from "../components/ReportPreview";
 import ReportEditorModal from "../components/ReportEditorModal";
 
@@ -88,6 +89,7 @@ function ReportListItem({ item, active, onClick, onDelete }) {
 
 /** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
 export default function ReportsPage() {
+  const { user } = useAuth();
   const [reports, setReports] = useState([]);
   const [selected, setSelected] = useState(null);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -95,6 +97,7 @@ export default function ReportsPage() {
   const [generating, setGenerating] = useState(false);
   const [filterType, setFilterType] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const mountedRef = useRef(true);
 
   /** Nạp dữ liệu cần thiết cho màn hình hiện tại. */
   const load = async () => {
@@ -104,29 +107,78 @@ export default function ReportsPage() {
   };
 
   useEffect(() => {
-    load().then((rows) => setSelected(rows[0] || null));
+    mountedRef.current = true;
+    load()
+      .then((rows) => setSelected(rows[0] || null))
+      .catch(() => {
+        message.error("Không tải được danh sách báo cáo.");
+      });
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
+
+  /** Khi POST hết hạn ở FE, BE vẫn có thể lưu báo cáo; đối chiếu ID để không tạo trùng. */
+  const waitForCompletedReport = async (knownIds, period) => {
+    const deadline = Date.now() + 15 * 60 * 1000;
+    while (mountedRef.current && Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 5000));
+      if (!mountedRef.current) return null;
+      try {
+        const rows = await reportApi.list();
+        setReports(rows);
+        const completed = rows.find(
+          (row) =>
+            !knownIds.has(row.id) &&
+            row.report_type === "WEEKLY" &&
+            row.period === period &&
+            row.created_by === user?.user_id,
+        );
+        if (completed) return completed;
+      } catch {
+        // Lỗi mạng tạm thời: tiếp tục kiểm tra; không gửi POST lần thứ hai.
+      }
+    }
+    return null;
+  };
 
   /** Tạo nội dung mới từ dữ liệu và phạm vi hiện tại. */
   const generate = async () => {
     setGenerating(true);
+    const period = getCurrentISOWeek();
+    let knownIds = new Set(reports.map((row) => row.id));
     try {
+      // Chụp trạng thái ngay trước khi gửi POST để chỉ chọn đúng báo cáo vừa sinh.
+      const existing = await reportApi.list();
+      knownIds = new Set(existing.map((row) => row.id));
       const report = await reportApi.generate({
         report_type: "WEEKLY",
-        period: getCurrentISOWeek(),
-        created_by: Number(localStorage.getItem("selected_user_id") || 1),
+        period,
       });
       message.success("Đã sinh báo cáo giao ban");
-      setReports((prev) => [report, ...prev]);
+      setReports((prev) => [
+        report,
+        ...prev.filter((row) => row.id !== report.id),
+      ]);
       setSelected(report);
     } catch (error) {
       if (
         error.code === "ECONNABORTED" ||
-        /timeout/i.test(error.message || "")
+        /timeout/i.test(error.message || "") ||
+        [502, 503, 504].includes(error.response?.status)
       ) {
-        message.error(
-          "Sinh báo cáo mất nhiều thời gian. Vui lòng đợi rồi tải lại trang.",
+        message.info(
+          "Đã quá 300 giây; đang chờ backend lưu báo cáo, không cần tải lại trang.",
         );
+        const completed = await waitForCompletedReport(knownIds, period);
+        if (completed) {
+          setSelected(completed);
+          message.success("Báo cáo đã hoàn thành và được hiển thị.");
+        } else if (mountedRef.current) {
+          message.error(
+            "Chưa thấy báo cáo hoàn thành. Vui lòng kiểm tra lại trạng thái backend.",
+          );
+        }
       } else {
         message.error(
           `Không sinh được báo cáo: ${error?.response?.data?.detail || error.message}`,

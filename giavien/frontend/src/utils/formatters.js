@@ -50,3 +50,13 @@ export const riskColor = (score) => {
 /** Định dạng ngày tùy chọn theo cách hiển thị tiếng Việt. */
 export const formatDate = (value) =>
   value ? new Date(value).toLocaleDateString("vi-VN") : "-";
+
+/** Chuẩn hóa điểm phù hợp có thể được lưu theo thang 0-1 hoặc 0-100. */
+export const normalizePercentScore = (value) => {
+  const numericValue = Number(value);
+  if (!Number.isFinite(numericValue)) return 0;
+  const percent = numericValue >= 0 && numericValue <= 1
+    ? numericValue * 100
+    : numericValue;
+  return Math.round(Math.min(100, Math.max(0, percent)));
+};

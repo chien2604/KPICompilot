@@ -47,7 +47,7 @@ def chatbot_message(
         LOGGER.exception("Không thể xử lý câu hỏi của chatbot Gia Viên")
         raise HTTPException(
             status_code=503,
-            detail="Chatbot chưa thể truy xuất tri thức lúc này. Vui lòng kiểm tra BGE-M3, chỉ mục và kết nối dữ liệu.",
+            detail="Chatbot chưa thể truy xuất tri thức lúc này. Vui lòng kiểm tra OpenRouter API key, chỉ mục và kết nối dữ liệu.",
         ) from error
 
 

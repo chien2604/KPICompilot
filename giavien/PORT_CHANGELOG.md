@@ -1,7 +1,7 @@
 # Nhật ký thay đổi cổng và cơ sở dữ liệu Gia Viên
 
-Nghĩa Lâm giữ nguyên cấu hình. Gia Viên dùng các cổng tăng một đơn vị so với
-cấu hình tương ứng của Nghĩa Lâm.
+Nghĩa Lâm giữ nguyên cấu hình. Gia Viên dùng các cổng riêng; cổng PostgreSQL
+phía host là `5435` để tránh các cổng `5432`–`5434` đang được sử dụng.
 
 | Thành phần | Nghĩa Lâm | Gia Viên |
 | --- | ---: | ---: |
@@ -9,7 +9,7 @@ cấu hình tương ứng của Nghĩa Lâm.
 | Frontend xem bản build | 4173 | 4174 |
 | Backend | 8017 | 8018 |
 | PostgreSQL nội bộ Docker | 5432 | 5433 |
-| PostgreSQL cho backend local | 5433 | 5434 |
+| PostgreSQL cho backend local | 5433 | 5435 |
 | Nginx/frontend HTTP trong Docker | 80 | 81 |
 | Nginx HTTPS công khai | 443 | Không dùng SSL |
 | Tên cơ sở dữ liệu | `kpi_government` | `kpi_gia_vien` |

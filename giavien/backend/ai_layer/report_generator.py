@@ -17,6 +17,7 @@ mà không cần đọc log server.
 import logging
 import re
 from pathlib import Path
+from time import perf_counter
 
 from ai_layer.llm_client import BaseLLMClient, get_llm_client
 
@@ -44,6 +45,11 @@ _REQUIRED_HEADINGS = [
 
 _TIEU_NGU_LINE_1 = "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM"
 _TIEU_NGU_LINE_2 = "Độc lập - Tự do - Hạnh phúc"
+_MAX_FIRST_CALL_MS_FOR_RETRY = 8_000
+_REPORT_SYSTEM_PROMPT = (
+    "Bạn tạo báo cáo hành chính tiếng Việt. Tuân thủ tuyệt đối mẫu, giữ nguyên "
+    "từng tiêu đề bắt buộc và chỉ trả về nội dung báo cáo."
+)
 
 
 def _clean_markdown(raw: str) -> str:
@@ -98,20 +104,34 @@ class ReportGenerator:
             llm_class_name,
         )
 
-        md, error = self._call_and_validate(prompt)
+        started = perf_counter()
+        md, error, call_failed = self._call_and_validate(prompt)
+        first_call_ms = (perf_counter() - started) * 1000
         if md:
             logger.info(
-                "[Bộ sinh báo cáo] Mô hình sinh báo cáo thành công ở lần đầu (%d ký tự)",
+                "[Bộ sinh báo cáo] Mô hình sinh báo cáo thành công ở lần đầu "
+                "(%d ký tự, %.1f ms)",
                 len(md),
+                first_call_ms,
             )
             return {"content": md, "_source": "llm"}
+
+        if call_failed or first_call_ms > _MAX_FIRST_CALL_MS_FOR_RETRY:
+            logger.warning(
+                "[Bộ sinh báo cáo] Không retry để giữ ngân sách latency "
+                "(call_failed=%s, elapsed_ms=%.1f, lỗi=%s).",
+                call_failed,
+                first_call_ms,
+                error,
+            )
+            return {"content": self._fallback_markdown(error), "_source": "fallback"}
 
         logger.warning(
             "[Bộ sinh báo cáo] Lần gọi đầu không đạt yêu cầu (%s), đang thử lần hai.",
             error,
         )
         retry_prompt = prompt + _RETRY_SUFFIX.format(error=error)
-        md, second_error = self._call_and_validate(retry_prompt)
+        md, second_error, _ = self._call_and_validate(retry_prompt)
         if md:
             logger.info(
                 "[Bộ sinh báo cáo] Mô hình sinh báo cáo thành công ở lần thử lại (%d ký tự)",
@@ -128,16 +148,19 @@ class ReportGenerator:
         )
         return {"content": self._fallback_markdown(second_error), "_source": "fallback"}
 
-    def _call_and_validate(self, prompt: str) -> tuple[str | None, str | None]:
+    def _call_and_validate(
+        self, prompt: str
+    ) -> tuple[str | None, str | None, bool]:
         """Gọi mô hình và kiểm tra nội dung Markdown trả về."""
 
+        started = perf_counter()
         try:
-            raw = self.llm.complete(prompt)
+            raw = self.llm.complete(prompt, system_prompt=_REPORT_SYSTEM_PROMPT)
         except Exception as exc:
             logger.exception(
                 "[Bộ sinh báo cáo] Trình khách mô hình phát sinh ngoại lệ khi hoàn thiện"
             )
-            return None, f"Lỗi khi gọi mô hình ngôn ngữ: {exc}"
+            return None, f"Lỗi khi gọi mô hình ngôn ngữ: {exc}", True
 
         logger.debug(
             "[Bộ sinh báo cáo] Phản hồi gốc, tối đa 500 ký tự đầu: %s",
@@ -145,9 +168,16 @@ class ReportGenerator:
         )
         cleaned = _clean_markdown(raw)
         error = _validate_markdown(cleaned)
+        logger.info(
+            "[Bộ sinh báo cáo timing] llm_and_validate_ms=%.1f output_chars=%d "
+            "valid=%s",
+            (perf_counter() - started) * 1000,
+            len(cleaned),
+            error is None,
+        )
         if error:
-            return None, error
-        return cleaned, None
+            return None, error, False
+        return cleaned, None, False
 
     def _fallback_markdown(self, reason: str | None) -> str:
         """Trả về báo cáo Markdown dự phòng khi AI không khả dụng."""
@@ -157,7 +187,7 @@ class ReportGenerator:
             "<p style='text-align:center;'><strong>Độc lập - Tự do - Hạnh phúc</strong></p>\n"
             "<h2 style='text-align:center;'>BÁO CÁO GIAO BAN</h2>\n\n"
             "## 1. Tình hình chung\n\n"
-            "*Không sinh được báo cáo từ AI sau 2 lần thử"
+            "*Không sinh được báo cáo từ AI"
             f"{f' (lý do: {reason})' if reason else ''}. "
             "Vui lòng kiểm tra cấu hình LLM (GROQ_API_KEY/OPENAI_API_KEY) hoặc thử sinh lại báo cáo.*"
         )

@@ -12,15 +12,18 @@ class Settings(BaseSettings):
 
     app_name: str = "AI KPI Copilot - UBND phường Gia Viên"
     api_prefix: str = "/api"
-    database_url: str = "postgresql+psycopg://kpi:kpi@localhost:5434/kpi_gia_vien"
+    database_url: str = "postgresql+psycopg://kpi:kpi@localhost:5435/kpi_gia_vien"
     openai_api_key: str | None = None
-    openai_model: str = "gpt-4o-mini"
+    openai_model: str = "google/gemini-3.1-flash-lite"
     openai_base_url: str | None = None
+    llm_timeout_seconds: float = 18.0
+    llm_max_tokens: int = 1600
     groq_api_key: str | None = None
     groq_model: str = "llama-3.3-70b-versatile"
     openrouter_site_url: str = "http://localhost:5192"
     openrouter_app_name: str = "AI KPI Copilot - UBND phường Gia Viên"
     use_real_embeddings: bool = False
+    ocr_api_url: str = "http://localhost:9292"
     storage_dir: Path = BASE_DIR / "storage"
     upload_dir: Path = BASE_DIR / "storage" / "uploads"
     kuzu_db_path: Path = BASE_DIR / "storage" / "kuzu_db"

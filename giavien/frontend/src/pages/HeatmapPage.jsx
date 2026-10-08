@@ -2,7 +2,6 @@ import { Card, Col, Row, Space, Typography } from "antd";
 import { TeamOutlined, TrophyOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 import { kpiApi } from "../api/kpiApi";
-import { userApi } from "../api/userApi";
 import OrgHeatmap from "../components/OrgHeatmap";
 import { riskColor } from "../utils/formatters";
 
@@ -19,16 +18,20 @@ export default function HeatmapPage() {
   const [ranking, setRanking] = useState([]);
 
   useEffect(() => {
-    Promise.all([
-      kpiApi.heatmap(),
-      userApi.departments(),
-      userApi.list(),
-      kpiApi.ranking({ month: currentMonth() }),
-    ]).then(([h, d, u, r]) => {
+    kpiApi.heatmap().then((h) => {
       setHeatmapData(h);
-      setDepartments(d);
-      setUsers(u);
-      setRanking(r);
+      setDepartments(
+        h.map((unit) => ({
+          id: unit.department_id,
+          name: unit.department,
+          unit_type: unit.unit_type,
+        })),
+      );
+      const members = h.flatMap((unit) => unit.members || []);
+      setUsers(members);
+      setRanking(
+        members.map((person) => ({ user_id: person.id, score: person.score })),
+      );
     });
   }, []);
 

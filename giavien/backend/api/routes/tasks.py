@@ -20,57 +20,13 @@ from schemas.tasks import (
 from services.audit_service import record_audit_event
 from services.task_service import (
     TaskService,
-    effective_task_status,
     effective_task_status_expression,
+    task_to_dict,
 )
 from sqlalchemy import extract, func
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
-
-
-def task_to_dict(task: Task) -> dict:
-    """Chuyển nhiệm vụ và các phân công thành dữ liệu trả về cho API."""
-
-    return {
-        "id": task.id,
-        "title": task.title,
-        "description": task.description,
-        "creator_id": task.creator_id,
-        "department_id": task.department_id,
-        "work_catalog_item_id": task.work_catalog_item_id,
-        "work_catalog_code": task.catalog_code_snapshot,
-        "deadline": task.deadline,
-        "catalog_name": task.catalog_name_snapshot,
-        "expected_output": task.expected_output_snapshot,
-        "complexity_group": task.complexity_group_snapshot,
-        "catalog_score": task.catalog_score_snapshot,
-        "conversion_factor": task.conversion_factor_snapshot,
-        "assignment_authority": task.assignment_authority,
-        "position_scope": task.position_scope,
-        "status": effective_task_status(task),
-        "priority": task.priority,
-        "created_at": task.created_at,
-        "updated_at": task.updated_at,
-        "assignees": [
-            {
-                "assignment_id": item.id,
-                "user_id": item.user_id,
-                "full_name": item.user.full_name if item.user else None,
-                "progress_percent": item.progress_percent,
-                "status": item.status,
-                "submitted_at": item.submitted_at,
-                "self_score": item.self_score,
-                "leader_score": item.leader_score,
-                "final_score": item.final_score,
-                "quality_status": item.quality_status,
-                "major_error_count": item.major_error_count,
-                "late_count": item.late_count,
-            }
-            for item in task.assignments
-        ],
-        "evidence_count": len(task.evidences),
-    }
 
 
 def apply_task_visibility(query, current_user: User):
@@ -83,8 +39,8 @@ def apply_task_visibility(query, current_user: User):
         query.session.query(User).all(),
     )
     visible_user_ids = [user.id for user in visible_users]
-    return query.join(TaskAssignment).filter(
-        TaskAssignment.user_id.in_(visible_user_ids)
+    return query.filter(
+        Task.assignments.any(TaskAssignment.user_id.in_(visible_user_ids))
     )
 
 
@@ -105,8 +61,8 @@ def list_tasks(
         query = query.filter(effective_task_status_expression() == status)
 
     if assigned_user_id:
-        query = query.join(TaskAssignment).filter(
-            TaskAssignment.user_id == assigned_user_id
+        query = query.filter(
+            Task.assignments.any(TaskAssignment.user_id == assigned_user_id)
         )
     if department_id:
         query = query.filter(Task.department_id == department_id)
@@ -199,6 +155,11 @@ def update_task(
 
     if not can_manage_task(current_user, task.creator_id):
         raise HTTPException(status_code=403, detail="Chỉ người giao việc được sửa nhiệm vụ.")
+    if task.status == "VERIFIED":
+        raise HTTPException(
+            status_code=409,
+            detail="Nhiệm vụ đã xác minh nên không thể chỉnh sửa.",
+        )
     try:
         return task_to_dict(TaskService(db).update(task, payload, current_user.id))
     except ValueError as error:
@@ -219,6 +180,11 @@ def delete_task(
 
     if not can_manage_task(current_user, task.creator_id):
         raise HTTPException(status_code=403, detail="Chỉ người giao việc được xóa nhiệm vụ.")
+    if task.status == "VERIFIED":
+        raise HTTPException(
+            status_code=409,
+            detail="Nhiệm vụ đã xác minh nên không thể xóa.",
+        )
 
     record_audit_event(
         db,
@@ -252,6 +218,11 @@ def update_status(
     if assignment is None:
         raise HTTPException(
             status_code=403, detail="Chỉ người thực hiện được cập nhật tiến độ của mình."
+        )
+    if task.status == "VERIFIED" or assignment.status == "VERIFIED":
+        raise HTTPException(
+            status_code=409,
+            detail="Nhiệm vụ đã xác minh nên không thể thay đổi trạng thái.",
         )
     allowed_statuses = {"NOT_STARTED", "IN_PROGRESS", "SUBMITTED"}
     if payload.status not in allowed_statuses:

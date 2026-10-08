@@ -8,6 +8,8 @@ from core.permissions import (
     can_score,
     can_self_assess,
     can_verify_task_result,
+    can_assign_task,
+    get_assignable_users,
 )
 
 
@@ -75,8 +77,8 @@ class PermissionMatrixTest(unittest.TestCase):
         self.assertTrue(can_assign_to(head, own_specialist))
         self.assertFalse(can_assign_to(head, other_specialist))
 
-    def test_inactive_personnel_cannot_receive_new_task(self):
-        """Bảo đảm tài khoản đã vô hiệu hóa không nhận nhiệm vụ mới."""
+    def test_inactive_personnel_cannot_receive_task(self):
+        """Tài khoản chưa kích hoạt không được nhận nhiệm vụ."""
 
         head = user(1, "UNIT_HEAD")
         inactive_specialist = user(
@@ -86,6 +88,17 @@ class PermissionMatrixTest(unittest.TestCase):
             active=False,
         )
         self.assertFalse(can_assign_to(head, inactive_specialist))
+        self.assertFalse(can_assign_task(head, inactive_specialist))
+        self.assertEqual(get_assignable_users(head, [inactive_specialist]), [])
+
+    def test_deputy_with_whole_unit_scope_assigns_unconfigured_colleagues(self):
+        deputy = user(1, "UNIT_DEPUTY", scope={"work_area_codes": ["TOAN_DON_VI"]})
+        colleague = user(2, "SPECIALIST", manager_id=3, active=True)
+        outsider = user(4, "SPECIALIST", department_id=20, active=True)
+        self.assertTrue(can_assign_task(deputy, colleague))
+        self.assertTrue(can_verify_task_result(deputy, colleague))
+        self.assertFalse(can_score(deputy, colleague))
+        self.assertFalse(can_assign_task(deputy, outsider))
 
     def test_deputy_requires_explicit_overlapping_scope(self):
         """Bảo đảm cấp phó chỉ giao việc trong lĩnh vực được cấu hình."""

@@ -59,13 +59,32 @@ export default function EvidencesPage() {
     ];
     if (canAssign) requests.push(taskApi.list({ creator_id: myId }));
 
-    Promise.all(requests)
-      .then(([evidenceList, assigned, created]) => {
-        setEvidences(evidenceList);
-        setMyTasks(assigned);
-        setAssignedTasks(created || []);
+    Promise.allSettled(requests)
+      .then(([evidenceResult, assignedResult, createdResult]) => {
+        if (evidenceResult.status === "fulfilled") {
+          setEvidences(evidenceResult.value);
+        } else {
+          setEvidences([]);
+          message.error("Không thể tải danh sách minh chứng.");
+          console.error(evidenceResult.reason);
+        }
+
+        if (assignedResult.status === "fulfilled") {
+          setMyTasks(assignedResult.value);
+        } else {
+          setMyTasks([]);
+          console.error(assignedResult.reason);
+        }
+
+        if (createdResult?.status === "fulfilled") {
+          setAssignedTasks(createdResult.value);
+        } else {
+          setAssignedTasks([]);
+          if (createdResult?.status === "rejected") {
+            console.error(createdResult.reason);
+          }
+        }
       })
-      .catch(console.error)
       .finally(() => setTableLoading(false));
   };
 
@@ -144,7 +163,7 @@ export default function EvidencesPage() {
             });
       if (result.status === "AI_CHECK_FAILED") {
         message.warning(
-          "Đã nộp sản phẩm; AI chưa phân tích được nhưng không chặn xác minh.",
+          "Đã nộp sản phẩm; hệ thống chưa phân tích được nhưng không chặn xác minh.",
         );
       } else {
         message.success("Đã nộp sản phẩm và chuyển chờ xác minh.");
@@ -183,11 +202,12 @@ export default function EvidencesPage() {
         <div>
           <Typography.Title level={3}>Sản phẩm công việc</Typography.Title>
           <Typography.Text>
-            Nộp sản phẩm, xác minh và xem phân tích hỗ trợ từ AI
+            Nộp sản phẩm, xác minh và xem kết quả phân tích hỗ trợ
           </Typography.Text>
         </div>
         <span className="page-intro__period">
-          {evidences.length} minh chứng của bạn
+          {evidences.length}{" "}
+          {canReview ? "minh chứng trong phạm vi xem" : "minh chứng của bạn"}
         </span>
       </div>
 

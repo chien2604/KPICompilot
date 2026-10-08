@@ -13,10 +13,6 @@ ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 
 COPY backend/requirements.txt /tmp/requirements.txt
 RUN pip install --upgrade pip setuptools wheel \
-    && pip install \
-        --index-url https://download.pytorch.org/whl/cpu \
-        torch==2.5.1+cpu \
-        torchvision==0.20.1+cpu \
     && pip install --requirement /tmp/requirements.txt
 
 

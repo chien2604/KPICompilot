@@ -8,6 +8,7 @@ from core.organization import (
     USER_ROLE,
 )
 from core.permissions import (
+    can_assign_task,
     can_confirm_kpi,
     can_review_common_criteria,
     can_score,
@@ -35,7 +36,7 @@ from schemas.kpi import (
 )
 from services.audit_service import record_audit_event
 from services.kpi_engine import KPIEngine
-from services.task_service import effective_task_status_expression
+from services.task_service import effective_task_status_expression, task_to_dict
 from services.work_catalog_service import filter_assignable_catalog
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -186,37 +187,54 @@ def heatmap(
     """Tổng hợp dữ liệu phục vụ biểu đồ nhiệt tổ chức."""
 
     period_month = resolve_period_month(month)
-    allowed_user_ids = visible_user_ids(database_session, current_user)
     department_query = database_session.query(Department).filter(
         Department.unit_type.in_(("LEADERSHIP", "UNIT"))
     )
-    if not is_admin(current_user) and current_user.organization_role != LEADERSHIP_ROLE:
-        department_query = department_query.filter(Department.id == current_user.department_id)
     result = []
     for department in department_query.order_by(Department.id).all():
         users = database_session.query(User).filter(
             User.department_id == department.id,
-            User.id.in_(allowed_user_ids),
-        )
-        eligible_ids = [user.id for user in users.filter(User.is_kpi_eligible.is_(True)).all()]
-        average_kpi = None
-        if eligible_ids:
-            average_kpi = (
-                database_session.query(func.avg(KPIScore.total_score))
-                .filter(
-                    KPIScore.period_month == period_month,
-                    KPIScore.score_status == "CONFIRMED",
-                    KPIScore.user_id.in_(eligible_ids),
-                )
-                .scalar()
+            User.role == USER_ROLE,
+            User.organization_domain == "UBND",
+        ).order_by(User.full_name).all()
+        eligible_ids = [user.id for user in users if user.is_kpi_eligible]
+        score_rows = (
+            database_session.query(KPIScore.user_id, KPIScore.total_score)
+            .filter(
+                KPIScore.period_month == period_month,
+                KPIScore.score_status == "CONFIRMED",
+                KPIScore.total_score.is_not(None),
+                KPIScore.user_id.in_(eligible_ids),
             )
+            .all()
+            if eligible_ids else []
+        )
+        scores = {user_id: round(float(score), 1) for user_id, score in score_rows}
+        average_kpi = None
+        if scores:
+            average_kpi = sum(scores.values()) / len(scores)
         result.append(
             {
                 "department_id": department.id,
                 "department": department.name,
+                "unit_type": department.unit_type,
                 "avg_kpi": round(float(average_kpi), 1) if average_kpi is not None else None,
-                "user_count": users.count(),
+                "user_count": len(users),
                 "kpi_eligible_count": len(eligible_ids),
+                "members": [
+                    {
+                        "id": user.id,
+                        "full_name": user.full_name,
+                        "department_id": user.department_id,
+                        "organization_role": user.organization_role,
+                        "position_title": user.position_title,
+                        "avatar_url": user.avatar_url,
+                        "is_kpi_eligible": user.is_kpi_eligible,
+                        "is_admin": False,
+                        "score": scores.get(user.id),
+                    }
+                    for user in users
+                ],
             }
         )
     return result
@@ -286,17 +304,7 @@ def user_profile(
             "is_active": user.is_active,
         },
         "score": _score_dict(score) if score else None,
-        "tasks": [
-            {
-                "id": task.id,
-                "title": task.title,
-                "status": task.status,
-                "deadline": task.deadline,
-                "work_catalog_code": task.catalog_code_snapshot,
-                "conversion_factor": task.conversion_factor_snapshot,
-            }
-            for task in tasks
-        ],
+        "tasks": [task_to_dict(task) for task in tasks],
     }
 
 
@@ -404,7 +412,11 @@ def work_catalog(
     target = current_user if user_id is None else database_session.get(User, user_id)
     if target is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy cán bộ.")
-    if not can_view_user(current_user, target) and not can_score(current_user, target):
+    if not (
+        can_view_user(current_user, target)
+        or can_score(current_user, target)
+        or can_assign_task(current_user, target)
+    ):
         raise HTTPException(status_code=403, detail="Không có quyền xem danh mục của người này.")
     if not target.is_kpi_eligible:
         return []

@@ -29,7 +29,7 @@ UBND phường Gia Viên.
 ## Chạy PostgreSQL riêng cho Gia Viên
 
 Từ thư mục `giavien`, tạo `.env.docker` từ mẫu và đặt mật khẩu PostgreSQL.
-Docker chỉ mở PostgreSQL trên `127.0.0.1:5434`; tên cơ sở dữ liệu là
+Docker chỉ mở PostgreSQL trên `127.0.0.1:5435`; tên cơ sở dữ liệu là
 `kpi_gia_vien`. Cơ sở dữ liệu Nghĩa Lâm giữ nguyên cấu hình cũ.
 
 ```bash
@@ -50,7 +50,7 @@ cp .env.example .env
 ```
 
 Khi chạy backend trên máy, `DATABASE_URL` trỏ tới
-`localhost:5434/kpi_gia_vien`. Để triển khai toàn bộ bằng container, xem
+`localhost:5435/kpi_gia_vien`. Để triển khai toàn bộ bằng container, xem
 [DOCKER.md](DOCKER.md).
 
 Khởi tạo schema, migration và nhập dữ liệu:
@@ -131,8 +131,8 @@ OPENAI_BASE_URL=https://openrouter.ai/api/v1
 ```
 
 Không có API key, hệ thống dùng client fallback và không tạo số liệu nghiệp vụ
-giả. Chatbot Gia Viên yêu cầu `USE_REAL_EMBEDDINGS=true` để truy xuất bằng
-`BAAI/bge-m3`. Sau khi nhập dữ liệu và áp dụng migration 006, chạy
+giả. Chatbot Gia Viên yêu cầu `USE_REAL_EMBEDDINGS=true` và dùng `OPENAI_API_KEY`
+OpenRouter hiện có; `voyageai/voyage-4` nhúng corpus, `voyageai/voyage-4-lite` nhúng câu hỏi. Sau khi nhập dữ liệu và áp dụng migration 006, chạy
 `python -m scripts.sync_chatbot_knowledge` để lập chỉ mục lần đầu; đọc
 [CHATBOT.md](CHATBOT.md) trước khi vận hành hoặc đồng bộ lại dữ liệu.
 

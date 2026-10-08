@@ -22,6 +22,7 @@ import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { evidenceApi } from "../api/evidenceApi";
 import { apiClient } from "../api/client";
+import { normalizePercentScore } from "../utils/formatters";
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -60,7 +61,7 @@ export default function EvidenceAnalysisPage() {
 
   if (!analysis) return null;
 
-  const score = Math.round(analysis.relevance_score || 0);
+  const score = normalizePercentScore(analysis.relevance_score);
   /** Ánh xạ điểm phân tích sang màu hiển thị. */
   const getScoreColor = (s) => {
     if (s >= 85) return "#10b981";
@@ -79,46 +80,46 @@ export default function EvidenceAnalysisPage() {
   const scoreColor = getScoreColor(score);
 
   return (
-    <div className="page">
-      <Breadcrumb
-        style={{ marginBottom: 12 }}
-        items={[
-          {
-            title: (
-              <Link to="/evidences">
-                <HomeOutlined /> Minh chứng
-              </Link>
-            ),
-          },
-          { title: "AI Phân tích Minh chứng" },
-        ]}
-      />
-      <div className="page-title-row" style={{ marginBottom: 16 }}>
-        <Title level={3}>AI Phân tích Minh chứng</Title>
-        <Button
-          icon={<ReloadOutlined />}
-          onClick={analyze}
-          type="primary"
-          loading={analyzing}
-        >
-          {analyzing ? "Đang phân tích..." : "Phân tích lại"}
-        </Button>
+    <div className="page evidence-analysis-page">
+      <div className="evidence-analysis-header">
+        <Breadcrumb
+          items={[
+            {
+              title: (
+                <Link to="/evidences">
+                  <HomeOutlined /> Minh chứng
+                </Link>
+              ),
+            },
+            { title: "Phân tích minh chứng" },
+          ]}
+        />
+        <div className="page-title-row evidence-analysis-title-row">
+          <div>
+            <Title level={3}>Phân tích minh chứng</Title>
+            <Text type="secondary">
+              Đối chiếu nội dung sản phẩm với nhiệm vụ và tiêu chí kiểm tra
+            </Text>
+          </div>
+          <Button
+            icon={<ReloadOutlined />}
+            onClick={analyze}
+            type="primary"
+            loading={analyzing}
+          >
+            {analyzing ? "Đang phân tích..." : "Phân tích lại"}
+          </Button>
+        </div>
       </div>
 
-      <Row gutter={[16, 16]}>
+      <Row gutter={[18, 18]} className="evidence-analysis-grid">
         {/* LEFT PANEL: Input (Extracted Text) */}
         <Col xs={24} lg={8}>
-          <Card title="Nội dung trích xuất (Input)" style={{ height: "100%" }}>
-            <pre
-              className="text-preview"
-              style={{
-                whiteSpace: "pre-wrap",
-                wordBreak: "break-word",
-                fontSize: 16,
-                maxHeight: "75vh",
-                overflowY: "auto",
-              }}
-            >
+          <Card
+            title="Nội dung trích xuất"
+            className="evidence-analysis-card evidence-analysis-input-card"
+          >
+            <pre className="text-preview">
               {analysis.extracted_text || "Chưa có nội dung"}
             </pre>
           </Card>
@@ -126,11 +127,16 @@ export default function EvidenceAnalysisPage() {
 
         {/* RIGHT PANEL: Output (AI Results) */}
         <Col xs={24} lg={16}>
-          <Space direction="vertical" size="middle" style={{ display: "flex" }}>
+          <Space
+            direction="vertical"
+            size="middle"
+            className="evidence-analysis-results"
+          >
             {/* Card thông tin nhiệm vụ */}
             {(task || analysis?.task_id) && (
               <Card
                 size="small"
+                className="evidence-analysis-card evidence-task-card"
                 title={
                   <span
                     style={{ fontSize: 14, fontWeight: 700, color: "#1e293b" }}
@@ -141,13 +147,17 @@ export default function EvidenceAnalysisPage() {
                 style={{ background: "#f8fafc", borderColor: "#e2e8f0" }}
               >
                 {task ? (
-                  <Descriptions size="small" column={2}>
+                  <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
                     <Descriptions.Item label="Tên" span={2}>
                       <span style={{ fontWeight: 600 }}>{task.title}</span>
                     </Descriptions.Item>
                     <Descriptions.Item label="Trạng thái">
-                      <Tag style={{ borderRadius: 20, fontSize: 12 }}>
-                        {task.status}
+                      <Tag
+                        color={task.status === "VERIFIED" ? "green" : "default"}
+                      >
+                        {task.status === "VERIFIED"
+                          ? "Đã xác minh"
+                          : task.status}
                       </Tag>
                     </Descriptions.Item>
                     <Descriptions.Item label="Mã công việc">
@@ -184,48 +194,50 @@ export default function EvidenceAnalysisPage() {
               </Card>
             )}
 
-            <Card>
-              <Row gutter={24} align="middle">
+            <Card className="evidence-analysis-card evidence-score-card">
+              <Row gutter={[24, 20]} align="middle" wrap>
                 <Col>
-                  <Progress
-                    type="circle"
-                    percent={score}
-                    strokeColor={scoreColor}
-                    format={(percent) => (
-                      <div
-                        style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          lineHeight: 1,
-                        }}
-                      >
-                        <span
+                  <div className="evidence-score-summary">
+                    <Progress
+                      type="circle"
+                      percent={score}
+                      strokeColor={scoreColor}
+                      format={(percent) => (
+                        <div
                           style={{
-                            fontSize: 28,
-                            fontWeight: 800,
-                            color: scoreColor,
+                            display: "flex",
+                            flexDirection: "column",
+                            lineHeight: 1,
                           }}
                         >
-                          {percent}
-                        </span>
-                        <span style={{ fontSize: 16, color: "#888" }}>
-                          / 100
-                        </span>
-                      </div>
-                    )}
-                    size={110}
-                  />
-                  <div style={{ textAlign: "center", marginTop: 8 }}>
-                    <Tag
-                      color={scoreColor}
-                      style={{
-                        fontWeight: 600,
-                        border: "none",
-                        borderRadius: 12,
-                      }}
-                    >
-                      {getScoreLabel(score)}
-                    </Tag>
+                          <span
+                            style={{
+                              fontSize: 28,
+                              fontWeight: 800,
+                              color: scoreColor,
+                            }}
+                          >
+                            {percent}
+                          </span>
+                          <span style={{ fontSize: 16, color: "#888" }}>
+                            / 100
+                          </span>
+                        </div>
+                      )}
+                      size={116}
+                    />
+                    <div className="evidence-score-label">
+                      <Tag
+                        color={scoreColor}
+                        style={{
+                          fontWeight: 600,
+                          border: "none",
+                          borderRadius: 12,
+                        }}
+                      >
+                        {getScoreLabel(score)}
+                      </Tag>
+                    </div>
                   </div>
                 </Col>
                 <Col flex="auto">
@@ -246,34 +258,35 @@ export default function EvidenceAnalysisPage() {
                           ? "success"
                           : "processing"
                       }
-                      text={analysis.status}
+                      text={
+                        analysis.status === "ANALYZED"
+                          ? "Đã phân tích"
+                          : analysis.status
+                      }
                     />
                   </div>
 
                   <div
                     style={{
-                      background: "rgba(99,102,241,0.05)",
+                      background: "#f8fafc",
                       padding: 16,
                       borderRadius: 8,
-                      border: "1px solid rgba(99,102,241,0.2)",
+                      border: "1px solid #e2e8f0",
                     }}
                   >
                     <div
                       style={{
-                        display: "inline-block",
-                        background: "linear-gradient(135deg,#6366f1,#06b6d4)",
-                        color: "#fff",
-                        fontSize: 16,
+                        color: "#334155",
+                        fontSize: 13,
                         fontWeight: 700,
-                        padding: "2px 8px",
-                        borderRadius: 12,
-                        marginBottom: 8,
+                        letterSpacing: "0.02em",
+                        marginBottom: 6,
                       }}
                     >
-                      ✦ NHẬN XÉT AI
+                      Nhận xét
                     </div>
                     <Paragraph
-                      style={{ margin: 0, color: "#475569", fontSize: 16 }}
+                      style={{ margin: 0, color: "#475569", fontSize: 15 }}
                     >
                       {analysis.summary || "Không có nhận xét"}
                     </Paragraph>
@@ -283,12 +296,11 @@ export default function EvidenceAnalysisPage() {
             </Card>
 
             {/* Checklist and Strengths/Weaknesses Row */}
-            <Row gutter={[16, 16]}>
+            <Row gutter={[16, 16]} className="evidence-analysis-bottom-row">
               <Col xs={24} md={12}>
                 <Card
                   title="Checklist kiểm tra"
-                  style={{ height: "100%" }}
-                  bodyStyle={{ padding: 12 }}
+                  className="evidence-analysis-card evidence-checklist-card"
                 >
                   <List
                     size="small"
@@ -345,7 +357,7 @@ export default function EvidenceAnalysisPage() {
               <Col xs={24} md={12}>
                 <Card
                   title="Điểm mạnh & Cần cải thiện"
-                  style={{ height: "100%" }}
+                  className="evidence-analysis-card evidence-strength-card"
                 >
                   <div style={{ marginBottom: 16 }}>
                     <Text

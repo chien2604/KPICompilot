@@ -3,7 +3,7 @@ from db.models.tasks import TaskAssignment
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ai_layer.rag.embedding_client import BaseEmbeddingClient, BgeM3EmbeddingClient, get_embedding_client
+from ai_layer.rag.embedding_client import BaseEmbeddingClient, get_embedding_client
 
 
 class PGVectorStore:
@@ -37,7 +37,7 @@ class PGVectorStore:
                 content=content,
                 embedding=embedding,
                 metadata_json={"source": "evidence", "task_id": task_id,
-                               "model": "BAAI/bge-m3" if isinstance(self.embedding_client, BgeM3EmbeddingClient) else "mock"},
+                               "model": self.embedding_client.index_model},
             )
             self.db.add(row)
             rows.append(row)
@@ -50,7 +50,9 @@ class PGVectorStore:
         """Tìm các đoạn văn gần nhất theo độ tương đồng vectơ và bộ lọc."""
 
         query_vector = self.embedding_client.embed_query(query_text)
-        stmt = select(DocumentChunk)
+        stmt = select(DocumentChunk).where(
+            DocumentChunk.metadata_json["model"].astext == self.embedding_client.index_model
+        )
         filters = filters or {}
         if "task_id" in filters:
             stmt = stmt.where(DocumentChunk.task_id == filters["task_id"])
@@ -82,6 +84,7 @@ class PGVectorStore:
         stmt = (
             select(DocumentChunk)
             .where(DocumentChunk.task_id.in_(task_ids))
+            .where(DocumentChunk.metadata_json["model"].astext == self.embedding_client.index_model)
             .order_by(DocumentChunk.embedding.cosine_distance(query_vector))
             .limit(top_k)
         )

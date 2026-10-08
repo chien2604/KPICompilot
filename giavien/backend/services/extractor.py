@@ -2,7 +2,7 @@
 services/extractor.py – Trích xuất nội dung văn bản từ các loại file.
 
 Hỗ trợ:
-  - PDF      → pdfplumber (đọc text + tables) hoặc fallback pypdf/docling
+  - PDF      → pdfplumber (đọc text + tables) hoặc fallback pypdf
   - Word     → python-docx (paragraphs + tables)
   - Excel    → openpyxl (cell values của tất cả sheets)
   - Image    → base64 encode để gửi vision model

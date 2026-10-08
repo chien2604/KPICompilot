@@ -1,3 +1,6 @@
+import logging
+from time import perf_counter
+
 from ai_layer.report_generator import ReportGenerator
 from db.models.departments import Department
 from db.models.kpi import KPIScore
@@ -6,6 +9,8 @@ from db.models.tasks import Task, TaskAssignment
 from db.models.users import User
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+
+LOGGER = logging.getLogger(__name__)
 
 
 class ReportService:
@@ -25,9 +30,15 @@ class ReportService:
     ) -> Report:
         """Tạo nội dung đầu ra từ dữ liệu đã được chuẩn hóa."""
 
+        started = perf_counter()
+        stage_started = perf_counter()
         data = self._collect_data(period, department_id)
+        collect_ms = (perf_counter() - stage_started) * 1000
+        stage_started = perf_counter()
         result = ReportGenerator().generate(data)
+        llm_ms = (perf_counter() - stage_started) * 1000
 
+        stage_started = perf_counter()
         report = Report(
             report_type=report_type,
             period=period,
@@ -39,10 +50,21 @@ class ReportService:
         self.database_session.add(report)
         self.database_session.commit()
         self.database_session.refresh(report)
+        persist_ms = (perf_counter() - stage_started) * 1000
+        LOGGER.info(
+            "[Report timing] total_ms=%.1f collect_db_ms=%.1f llm_ms=%.1f "
+            "persist_ms=%.1f source=%s content_chars=%d",
+            (perf_counter() - started) * 1000,
+            collect_ms,
+            llm_ms,
+            persist_ms,
+            result["_source"],
+            len(result["content"]),
+        )
         return report
 
     def update_content(self, report: Report, content: str) -> Report:
-        """Cập nhật toàn bộ Markdown của báo cáo (tính năng Edit — sửa trực tiếp Markdown)."""
+        """Cập nhật nội dung báo cáo dạng Markdown hoặc HTML từ trình soạn thảo."""
         report.content = content
         self.database_session.commit()
         self.database_session.refresh(report)

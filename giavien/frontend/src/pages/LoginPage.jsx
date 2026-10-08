@@ -79,7 +79,7 @@ export default function LoginPage() {
         <section className="login-story" aria-label="Giới thiệu hệ thống">
           <div className="login-story__brand">
             <span className="login-story__mark">
-              <BrandMark title="Biểu trưng AI KPI Copilot Gia Viên" />
+              <BrandMark title="Biểu trưng KPI Copilot Gia Viên" />
             </span>
             <span>
               <strong>UBND PHƯỜNG GIA VIÊN</strong>
@@ -105,16 +105,16 @@ export default function LoginPage() {
                 <CheckCircleFilled /> Dữ liệu tập trung
               </span>
               <span>
-                <CheckCircleFilled /> Hỗ trợ bởi AI
+                <CheckCircleFilled /> Hỗ trợ xử lý công việc
               </span>
             </div>
           </div>
-          <p className="login-story__footer">AI KPI Copilot · Gia Viên</p>
+          <p className="login-story__footer">KPI Copilot · Gia Viên</p>
         </section>
 
         <section className="login-card" aria-labelledby="login-heading">
           <div className="login-card__mobile-brand">
-            <BrandMark title="Biểu trưng AI KPI Copilot Gia Viên" />
+            <BrandMark title="Biểu trưng KPI Copilot Gia Viên" />
           </div>
           <span className="login-agency">CỔNG ĐĂNG NHẬP CÁN BỘ</span>
           <h1 id="login-heading" className="login-title">

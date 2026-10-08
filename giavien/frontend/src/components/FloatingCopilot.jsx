@@ -10,6 +10,7 @@ import {
 import ReactMarkdown from "react-markdown";
 import { chatbotApi } from "../api/chatbotApi";
 import { conversationApi } from "../api/conversationApi";
+import ChatbotTaskModal from "./ChatbotTaskModal";
 import { useAuth } from "../contexts/AuthContext";
 
 // Lấy tháng hiện tại dạng YYYY-MM
@@ -31,6 +32,7 @@ export default function FloatingCopilot() {
   const [value, setValue] = useState("");
   const [loading, setLoading] = useState(false);
   const [convId, setConvId] = useState(null);
+  const [taskFormOpen, setTaskFormOpen] = useState(false);
   const bottomRef = useRef(null);
 
   // Trạng thái kéo thả.
@@ -112,6 +114,7 @@ export default function FloatingCopilot() {
         month: getCurrentMonth(),
         department_id: user?.department_id ?? null,
       });
+      if (res.action === "CREATE_TASK_FORM") setTaskFormOpen(true);
       const detail = await conversationApi.get(res.conversation_id || cid, {
         user_id: user?.user_id,
       });
@@ -124,7 +127,7 @@ export default function FloatingCopilot() {
         ...prev,
         {
           role: "assistant",
-          content: "Không kết nối được AI. Vui lòng thử lại.",
+          content: "Không kết nối được trợ lý. Vui lòng thử lại.",
           id: Date.now(),
         },
       ]);
@@ -159,7 +162,7 @@ export default function FloatingCopilot() {
           <div className="floating-copilot__header">
             <div className="floating-copilot__header-left">
               <WechatOutlined style={{ fontSize: 20 }} />
-              <span>AI KPI Copilot</span>
+              <span>KPI Copilot</span>
             </div>
             <button
               className="floating-copilot__close"
@@ -263,7 +266,7 @@ export default function FloatingCopilot() {
       <button
         className={`floating-copilot__btn ${open ? "floating-copilot__btn--active" : ""}`}
         onClick={toggleOpen}
-        aria-label="AI Copilot"
+        aria-label="Mở trợ lý công việc"
       >
         {open ? (
           <CloseOutlined style={{ fontSize: 22 }} />
@@ -271,6 +274,21 @@ export default function FloatingCopilot() {
           <WechatOutlined style={{ fontSize: 26 }} />
         )}
       </button>
+      <ChatbotTaskModal
+        open={taskFormOpen}
+        conversationId={convId}
+        onClose={() => setTaskFormOpen(false)}
+        onCreated={async () => {
+          const detail = await conversationApi.get(convId);
+          setMessages(
+            (detail.messages || []).map((m, i) => ({
+              role: m.role,
+              content: m.content,
+              id: i,
+            })),
+          );
+        }}
+      />
     </div>
   );
 }

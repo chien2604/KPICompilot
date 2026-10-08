@@ -44,6 +44,50 @@ def effective_task_status(task: Task) -> str:
     return task.status
 
 
+def task_to_dict(task: Task) -> dict:
+    """Chuẩn hóa một nhiệm vụ cho mọi API hiển thị nhiệm vụ."""
+
+    return {
+        "id": task.id,
+        "title": task.title,
+        "description": task.description,
+        "creator_id": task.creator_id,
+        "department_id": task.department_id,
+        "work_catalog_item_id": task.work_catalog_item_id,
+        "work_catalog_code": task.catalog_code_snapshot,
+        "deadline": task.deadline,
+        "catalog_name": task.catalog_name_snapshot,
+        "expected_output": task.expected_output_snapshot,
+        "complexity_group": task.complexity_group_snapshot,
+        "catalog_score": task.catalog_score_snapshot,
+        "conversion_factor": task.conversion_factor_snapshot,
+        "assignment_authority": task.assignment_authority,
+        "position_scope": task.position_scope,
+        "status": effective_task_status(task),
+        "priority": task.priority,
+        "created_at": task.created_at,
+        "updated_at": task.updated_at,
+        "assignees": [
+            {
+                "assignment_id": item.id,
+                "user_id": item.user_id,
+                "full_name": item.user.full_name if item.user else None,
+                "progress_percent": item.progress_percent,
+                "status": item.status,
+                "submitted_at": item.submitted_at,
+                "self_score": item.self_score,
+                "leader_score": item.leader_score,
+                "final_score": item.final_score,
+                "quality_status": item.quality_status,
+                "major_error_count": item.major_error_count,
+                "late_count": item.late_count,
+            }
+            for item in task.assignments
+        ],
+        "evidence_count": len(task.evidences),
+    }
+
+
 class TaskService:
     """Đóng gói nghiệp vụ của thành phần dịch vụ tương ứng."""
 

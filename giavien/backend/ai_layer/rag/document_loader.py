@@ -61,37 +61,34 @@ class DocumentLoader:
     def _extract_pdf(self, path: Path) -> str:
         """Trích xuất nội dung nội bộ cần thiết."""
 
-        try:
-            from docling.document_converter import DocumentConverter
+        from pypdf import PdfReader
+        from services.ocr_client import ocr_document
 
-            result = DocumentConverter().convert(str(path))
-            return result.document.export_to_markdown()
-        except Exception:
-            try:
-                from pypdf import PdfReader
-
-                reader = PdfReader(str(path))
-                return "\n".join(page.extract_text() or "" for page in reader.pages)
-            except Exception:
-                return (
-                    f"PDF {path.name} đã được upload nhưng chưa trích xuất được text."
-                )
+        reader = PdfReader(str(path))
+        page_texts = [page.extract_text() or "" for page in reader.pages]
+        if any(not text.strip() for text in page_texts):
+            ocr_pages = ocr_document(path.read_bytes(), path.name)
+            page_texts = [
+                text if text.strip() else ocr_pages.get(index, "")
+                for index, text in enumerate(page_texts, start=1)
+            ]
+        if any(not text.strip() for text in page_texts):
+            raise ValueError(f"OCR chưa đọc đủ trang của {path.name}.")
+        return "\n\n".join(
+            f"--- Trang {index} ---\n{text}"
+            for index, text in enumerate(page_texts, start=1) if text.strip()
+        )
 
     def _extract_docx(self, path: Path) -> str:
         """Trích xuất nội dung nội bộ cần thiết."""
 
-        try:
-            from docling.document_converter import DocumentConverter
+        from docx import Document
 
-            result = DocumentConverter().convert(str(path))
-            return result.document.export_to_markdown()
-        except Exception:
-            try:
-                from docx import Document
-
-                doc = Document(str(path))
-                return "\n".join(p.text for p in doc.paragraphs)
-            except Exception:
-                return (
-                    f"DOCX {path.name} đã được upload nhưng chưa trích xuất được text."
-                )
+        doc = Document(str(path))
+        paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
+        for table in doc.tables:
+            paragraphs.extend(
+                " | ".join(cell.text for cell in row.cells)
+                for row in table.rows
+            )
+        return "\n".join(paragraphs)

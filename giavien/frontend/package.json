@@ -6,11 +6,17 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
+    "test": "node --test tests/*.test.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "format": "prettier --write src"
   },
   "dependencies": {
     "@ant-design/icons": "^5.5.1",
+    "@tiptap/extension-table": "^3.31.4",
+    "@tiptap/extension-text-align": "^3.31.4",
+    "@tiptap/pm": "^3.31.4",
+    "@tiptap/react": "^3.31.4",
+    "@tiptap/starter-kit": "^3.31.4",
     "@vitejs/plugin-react": "^4.3.4",
     "antd": "^5.22.7",
     "axios": "^1.7.9",

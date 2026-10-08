@@ -25,7 +25,6 @@ import { useState } from "react";
 import StatusTag from "./StatusTag";
 import { formatDate } from "../utils/formatters";
 
-const PRIORITY_COLOR = { HIGH: "#e53935", MEDIUM: "#f59e0b", LOW: "#2563eb" };
 const PRIORITY_LABEL = { HIGH: "Cao", MEDIUM: "Trung bình", LOW: "Thấp" };
 
 const STATUS_PROGRESS = {
@@ -44,6 +43,7 @@ const STATUS_COLOR = {
 };
 
 const STATUS_OPTIONS = [
+  { value: "VERIFIED", label: "Đã xác minh", color: "#16a34a" },
   { value: "SUBMITTED", label: "Chờ xác minh", color: "#2563eb" },
   { value: "IN_PROGRESS", label: "Đang thực hiện", color: "#f59e0b" },
   { value: "NOT_STARTED", label: "Chưa bắt đầu", color: "#64748b" },
@@ -79,7 +79,8 @@ function TaskDetailDrawer({ task, open, onClose, onStatusChange, onEditTask }) {
       width={520}
       styles={{ body: { padding: "20px 24px" } }}
       extra={
-        onEditTask && (
+        onEditTask &&
+        task.status !== "VERIFIED" && (
           <Button
             type="primary"
             onClick={() => {
@@ -120,6 +121,7 @@ function TaskDetailDrawer({ task, open, onClose, onStatusChange, onEditTask }) {
           <Select
             value={task.status}
             onChange={(newStatus) => onStatusChange?.(task.id, newStatus)}
+            disabled={task.status === "VERIFIED" || !onStatusChange}
             style={{ width: 150 }}
             options={STATUS_OPTIONS}
             optionRender={(option) => (
@@ -129,21 +131,11 @@ function TaskDetailDrawer({ task, open, onClose, onStatusChange, onEditTask }) {
             )}
           />
           {task.priority && (
-            <Tag
-              color={PRIORITY_COLOR[task.priority]}
-              style={{ borderRadius: 4 }}
-            >
+            <Tag className="task-detail-chip">
               {PRIORITY_LABEL[task.priority]}
             </Tag>
           )}
-          <Tag
-            style={{
-              borderRadius: 4,
-              background: "#fff7f6",
-              color: "#a80f16",
-              borderColor: "#ffd1ce",
-            }}
-          >
+          <Tag className="task-detail-chip">
             Mã: {task.work_catalog_code || "—"}
           </Tag>
         </div>
@@ -207,7 +199,7 @@ function TaskDetailDrawer({ task, open, onClose, onStatusChange, onEditTask }) {
             count={task.evidence_count || 0}
             showZero
             style={{
-              background: task.evidence_count > 0 ? "#d31a1a" : "#94a3b8",
+              background: task.evidence_count > 0 ? "#475569" : "#94a3b8",
             }}
           />
         </Descriptions.Item>
@@ -226,7 +218,7 @@ function TaskDetailDrawer({ task, open, onClose, onStatusChange, onEditTask }) {
               gap: 6,
             }}
           >
-            <TeamOutlined style={{ color: "#d31a1a" }} />
+            <TeamOutlined style={{ color: "#64748b" }} />
             Người thực hiện
             <span style={{ fontWeight: 400, color: "#64748b", fontSize: 13 }}>
               — {scoredCount}/{totalAssignees} đã chấm điểm
@@ -251,49 +243,32 @@ function TaskDetailDrawer({ task, open, onClose, onStatusChange, onEditTask }) {
                   <Avatar
                     size={32}
                     icon={<UserOutlined />}
-                    style={{ background: "#fff0ef", color: "#d31a1a" }}
+                    style={{ background: "#e2e8f0", color: "#475569" }}
                   />
                   <span style={{ fontWeight: 600, fontSize: 14 }}>
                     {a.full_name}
                   </span>
                 </div>
-                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <div className="task-assignee-scores">
                   {a.self_score != null && (
                     <Tooltip title="Tự chấm">
-                      <Tag color="blue" style={{ borderRadius: 4, margin: 0 }}>
-                        TC: {a.self_score}
-                      </Tag>
+                      <span>Tự chấm {a.self_score}</span>
                     </Tooltip>
                   )}
                   {a.leader_score != null && (
                     <Tooltip title="Lãnh đạo chấm">
-                      <Tag color="gold" style={{ borderRadius: 4, margin: 0 }}>
-                        LĐ: {a.leader_score}
-                      </Tag>
+                      <span>Lãnh đạo {a.leader_score}</span>
                     </Tooltip>
                   )}
                   {a.final_score != null && (
                     <Tooltip title="Điểm cuối">
-                      <Tag
-                        color="green"
-                        style={{ borderRadius: 4, margin: 0, fontWeight: 700 }}
-                      >
-                        ✓ {Number(a.final_score).toFixed(1)}
-                      </Tag>
+                      <strong>
+                        Kết quả {Number(a.final_score).toFixed(1)}
+                      </strong>
                     </Tooltip>
                   )}
                   {a.progress_percent != null && (
-                    <Tag
-                      style={{
-                        borderRadius: 4,
-                        margin: 0,
-                        background: "#f0fdf4",
-                        color: "#16a34a",
-                        borderColor: "#bbf7d0",
-                      }}
-                    >
-                      {a.progress_percent}%
-                    </Tag>
+                    <span>Tiến độ {a.progress_percent}%</span>
                   )}
                 </div>
               </div>

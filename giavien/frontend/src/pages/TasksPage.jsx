@@ -521,7 +521,7 @@ export default function TasksPage() {
             ]}
             help={
               assignableUsers.length === 0
-                ? "Bạn không có quyền giao việc cho cán bộ nào."
+                ? "Chưa có tài khoản đang hoạt động trong phạm vi được giao. Quản trị viên cần cấu hình và kích hoạt tài khoản người nhận."
                 : undefined
             }
           >
@@ -546,7 +546,11 @@ export default function TasksPage() {
               loading={catalogLoading}
               disabled={!workCatalog.length}
               onChange={handleCatalogChange}
-              placeholder="Chọn người nhận trước để tải danh mục phù hợp"
+              placeholder={
+                assignableUsers.length
+                  ? "Chọn người nhận trước để tải danh mục phù hợp"
+                  : "Cần có người nhận đã kích hoạt để chọn mã công việc"
+              }
             />
           </Form.Item>
           <Form.Item

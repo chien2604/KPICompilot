@@ -1,9 +1,11 @@
 import {
   Avatar,
+  Button,
   Card,
   Col,
   DatePicker,
   Empty,
+  Result,
   Row,
   Space,
   Tag,
@@ -19,7 +21,7 @@ import {
 } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
 import dayjs from "dayjs";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { kpiApi } from "../api/kpiApi";
 import TaskTable from "../components/TaskTable";
 import {
@@ -108,22 +110,76 @@ function KpiScoreCard({ score }) {
 /** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
 export default function EmployeeProfilePage() {
   const { userId } = useParams();
+  const navigate = useNavigate();
   const [profile, setProfile] = useState(null);
   const [score, setScore] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [taskFilter, setTaskFilter] = useState(null);
   const [selectedMonth, setSelectedMonth] = useState(dayjs());
 
   useEffect(() => {
-    kpiApi.profile(userId).then(setProfile);
+    let active = true;
+    setLoading(true);
+    setLoadError(null);
+    setProfile(null);
+    setScore(null);
+
+    kpiApi
+      .profile(userId)
+      .then((data) => {
+        if (active) setProfile(data);
+      })
+      .catch((error) => {
+        if (!active) return;
+        const status = error.response?.status;
+        if (status === 403) {
+          setLoadError({
+            status: "403",
+            title: "Không thể xem hồ sơ",
+            message:
+              "Đồng chí không có quyền xem hồ sơ của cán bộ này. Chỉ được xem hồ sơ bản thân hoặc cán bộ thuộc phạm vi được phân quyền.",
+          });
+        } else if (status === 404) {
+          setLoadError({
+            status: "404",
+            title: "Không tìm thấy hồ sơ",
+            message: "Hồ sơ cán bộ không tồn tại hoặc đã bị xóa.",
+          });
+        } else {
+          setLoadError({
+            status: "error",
+            title: "Không tải được hồ sơ",
+            message: "Đã xảy ra lỗi khi tải hồ sơ. Vui lòng thử lại sau.",
+          });
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [userId]);
 
   useEffect(() => {
+    if (!profile || String(profile.user?.id) !== String(userId)) return;
+    let active = true;
     const month = selectedMonth.format("YYYY-MM");
+    setScore(null);
     kpiApi
       .score(userId, month)
-      .then(setScore)
-      .catch(() => setScore(null));
-  }, [userId, selectedMonth]);
+      .then((data) => {
+        if (active) setScore(data);
+      })
+      .catch(() => {
+        if (active) setScore(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile, userId, selectedMonth]);
 
   const tasks = profile?.tasks;
 
@@ -143,7 +199,24 @@ export default function EmployeeProfilePage() {
     { value: "OVERDUE", label: "Quá hạn", color: "#dc2626" },
   ];
 
-  if (!profile) return <Empty description="Đang tải hồ sơ" />;
+  if (loading) return <Empty description="Đang tải hồ sơ" />;
+
+  if (loadError) {
+    return (
+      <Result
+        status={loadError.status}
+        title={loadError.title}
+        subTitle={loadError.message}
+        extra={
+          <Button type="primary" onClick={() => navigate("/heatmap")}>
+            Quay lại Heatmap
+          </Button>
+        }
+      />
+    );
+  }
+
+  if (!profile) return <Empty description="Không có dữ liệu hồ sơ" />;
 
   const { user } = profile;
 
@@ -193,7 +266,7 @@ export default function EmployeeProfilePage() {
     <Space direction="vertical" size={20} className="page">
       <div className="page-intro">
         <div>
-          <Typography.Title level={3}>Hồ sơ Cán bộ AI</Typography.Title>
+          <Typography.Title level={3}>Hồ sơ cán bộ</Typography.Title>
           <Typography.Text>
             Hồ sơ công tác, tiến độ nhiệm vụ và kết quả KPI theo kỳ đánh giá
           </Typography.Text>

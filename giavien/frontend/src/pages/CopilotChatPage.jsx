@@ -145,9 +145,7 @@ export default function CopilotChatPage() {
           );
       }
     } catch (error) {
-      message.error(
-        error.response?.data?.detail || "Không gọi được AI Copilot.",
-      );
+      message.error(error.response?.data?.detail || "Không gọi được trợ lý.");
       setMessages((items) => [
         ...items,
         {
@@ -238,7 +236,7 @@ export default function CopilotChatPage() {
     <Space direction="vertical" size={18} className="page">
       <div className="page-intro">
         <div>
-          <Typography.Title level={3}>AI Copilot Chat</Typography.Title>
+          <Typography.Title level={3}>Trợ lý công việc</Typography.Title>
           <Typography.Text>
             Trợ lý phân tích KPI, tiến độ nhiệm vụ và dữ liệu điều hành
           </Typography.Text>

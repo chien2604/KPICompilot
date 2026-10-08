@@ -2,7 +2,7 @@ import axios from "axios";
 
 export const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "/api",
-  timeout: 120000,
+  timeout: 300000,
 });
 
 // Gắn mã truy cập hiện tại vào mọi yêu cầu API.

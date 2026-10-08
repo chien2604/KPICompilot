@@ -1,8 +1,10 @@
 import json
+import logging
 import re
 import unicodedata
 from datetime import datetime
 from pathlib import Path
+from time import perf_counter
 
 from ai_layer.llm_client import get_llm_client
 from core.organization import (
@@ -29,6 +31,7 @@ PROMPT_PATH = (
     / "prompts"
     / "chatbot_copilot_prompt.txt"
 )
+LOGGER = logging.getLogger(__name__)
 
 
 class ChatbotService:
@@ -92,17 +95,32 @@ class ChatbotService:
     ) -> dict:
         """Tạo câu trả lời theo dữ liệu và phạm vi quyền hiện tại."""
 
+        request_started = perf_counter()
+        timings = {
+            "scope_ms": 0.0,
+            "conversation_ms": 0.0,
+            "structured_db_ms": 0.0,
+            "rag_ms": 0.0,
+            "prompt_ms": 0.0,
+            "save_user_ms": 0.0,
+            "llm_ms": 0.0,
+            "persist_ms": 0.0,
+        }
+        stage_started = perf_counter()
         access_scope = self._access_scope(user)
         has_organization_scope = access_scope == 0
         effective_dept_id = (
             department_id if has_organization_scope else user.department_id
         )
+        timings["scope_ms"] = (perf_counter() - stage_started) * 1000
 
+        stage_started = perf_counter()
         conversation = self._get_or_create_conversation(conversation_id, user.id)
         previous_messages = self.repo.list_messages(
             conversation.conversation_id, limit=12
         )
         previous_user_messages = [m for m in previous_messages if m.role == "user"]
+        timings["conversation_ms"] = (perf_counter() - stage_started) * 1000
         normalized = self._normalize_message(message)
         greeting = self._greeting_answer(normalized)
         creating = self._is_task_creation_request(normalized)
@@ -112,11 +130,16 @@ class ChatbotService:
             rag_context = {"sources": [], "graph": []}
         else:
             intent = self._fallback_detect_intent(message)
+            stage_started = perf_counter()
             data = self._structured_data(
                 intent, month, access_scope, user.id, effective_dept_id
             )
+            timings["structured_db_ms"] = (perf_counter() - stage_started) * 1000
+            stage_started = perf_counter()
             rag_context = ChatbotKnowledgeService(self.db).retrieve(message, user)
+            timings["rag_ms"] = (perf_counter() - stage_started) * 1000
 
+        stage_started = perf_counter()
         user_prompt = ""
         if not greeting and not creating:
             user_prompt = self._build_user_prompt(
@@ -128,7 +151,9 @@ class ChatbotService:
                 rag_context=rag_context,
             )
         sources = rag_context.get("sources", [])[:6]
+        timings["prompt_ms"] = (perf_counter() - stage_started) * 1000
 
+        stage_started = perf_counter()
         self.repo.add_message(
             conversation.conversation_id,
             role="user",
@@ -144,7 +169,9 @@ class ChatbotService:
         if not previous_user_messages:
             title = "Lời chào" if greeting else self._generate_title(message)
             conversation = self.repo.update_title(conversation, title)
+        timings["save_user_ms"] = (perf_counter() - stage_started) * 1000
 
+        stage_started = perf_counter()
         if greeting:
             answer = greeting
         elif creating:
@@ -158,9 +185,15 @@ class ChatbotService:
                 answer = self.llm.complete(
                     user_prompt, system_prompt=self._load_system_prompt()
                 )
-            except Exception:
+            except Exception as error:
+                LOGGER.warning(
+                    "[Chatbot timing] LLM lỗi, dùng câu trả lời dự phòng: %s",
+                    type(error).__name__,
+                )
                 answer = self._fallback_answer(intent, data)
+        timings["llm_ms"] = (perf_counter() - stage_started) * 1000
 
+        stage_started = perf_counter()
         assistant_message = self.repo.add_message(
             conversation.conversation_id,
             role="assistant",
@@ -180,6 +213,24 @@ class ChatbotService:
             )
         )
         self.db.commit()
+        timings["persist_ms"] = (perf_counter() - stage_started) * 1000
+        LOGGER.info(
+            "[Chatbot timing] total_ms=%.1f scope_ms=%.1f conversation_ms=%.1f "
+            "structured_db_ms=%.1f rag_ms=%.1f prompt_ms=%.1f save_user_ms=%.1f "
+            "llm_ms=%.1f persist_ms=%.1f intent=%s sources=%d prompt_chars=%d",
+            (perf_counter() - request_started) * 1000,
+            timings["scope_ms"],
+            timings["conversation_ms"],
+            timings["structured_db_ms"],
+            timings["rag_ms"],
+            timings["prompt_ms"],
+            timings["save_user_ms"],
+            timings["llm_ms"],
+            timings["persist_ms"],
+            intent,
+            len(sources),
+            len(user_prompt),
+        )
 
         return {
             "answer": answer,
