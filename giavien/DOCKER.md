@@ -159,6 +159,9 @@ migration mỗi lần container khởi động. Sau khi đã nhập dữ liệu 
 > chưa sao lưu. Script này chủ động reset nhiệm vụ, minh chứng, KPI, báo cáo và
 > hội thoại trước khi nhập lại nguồn chính thức.
 
+Chat nội bộ 1–1 dùng `/ws/internal-chat` qua Nginx. Giữ backend một worker và
+một replica; xem [INTERNAL_CHAT.md](INTERNAL_CHAT.md) để cấu hình và kiểm thử.
+
 ## 5. Kiểm tra sau triển khai
 
 ```bash

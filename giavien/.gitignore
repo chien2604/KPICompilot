@@ -8,8 +8,16 @@ backend/storage/kuzu_db/*
 !backend/storage/kuzu_db/.gitkeep
 backend/storage/imports/*
 !backend/storage/imports/.gitkeep
+backend/storage/internal-chat/
+backend/fonts/*.ttf
+backend/fonts/*.otf
+backend/fonts/*.ttc
+backend/fonts/*.TTF
+backend/fonts/*.OTF
+backend/fonts/*.TTC
 frontend/node_modules/
 frontend/dist/
+frontend/public/pdfjs/
 frontend/.env
 nginx/certs/*.pem
 __pycache__/

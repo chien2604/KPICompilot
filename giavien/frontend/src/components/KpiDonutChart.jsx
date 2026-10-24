@@ -1,4 +1,5 @@
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import { Cell, Pie, PieChart, Tooltip } from "recharts";
+import StableChartContainer from "./StableChartContainer";
 import { statusLabel } from "../utils/formatters";
 
 const STATUS_COLOR = {
@@ -36,12 +37,13 @@ export default function KpiDonutChart({ data = {} }) {
   return (
     <div className="donut-chart-wrap">
       <div className="donut-chart-main">
-        <ResponsiveContainer width="100%" height={220}>
+        <StableChartContainer height={220}>
           <PieChart>
             <Pie
               data={rows}
-              innerRadius={65}
-              outerRadius={95}
+              innerRadius="62%"
+              outerRadius="90%"
+              isAnimationActive={false}
               paddingAngle={2}
               dataKey="value"
               nameKey="name"
@@ -54,7 +56,7 @@ export default function KpiDonutChart({ data = {} }) {
             </Pie>
             <Tooltip formatter={(value, name) => [value, name]} />
           </PieChart>
-        </ResponsiveContainer>
+        </StableChartContainer>
 
         {/* Tổng số ở giữa */}
         <div className="donut-chart-center">

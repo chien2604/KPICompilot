@@ -2,12 +2,12 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
 import { Empty } from "antd";
+import StableChartContainer from "./StableChartContainer";
 
 /** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
 export default function KpiTrendChart({ data = [] }) {
@@ -20,7 +20,7 @@ export default function KpiTrendChart({ data = [] }) {
     );
   }
   return (
-    <ResponsiveContainer width="100%" height={240}>
+    <StableChartContainer height={240}>
       <AreaChart data={data}>
         <CartesianGrid stroke="#e5e7eb" strokeDasharray="3 3" />
         <XAxis dataKey="month" />
@@ -33,8 +33,9 @@ export default function KpiTrendChart({ data = [] }) {
           fill="#ffe7a3"
           fillOpacity={0.38}
           strokeWidth={2}
+          isAnimationActive={false}
         />
       </AreaChart>
-    </ResponsiveContainer>
+    </StableChartContainer>
   );
 }

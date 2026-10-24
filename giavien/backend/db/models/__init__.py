@@ -5,6 +5,7 @@ from db.models.chat import (
     ConversationSummary,
 )
 from db.models.departments import Department
+from db.models.internal_chat import InternalAttachment, InternalConversation, InternalMessage, InternalReadState
 from db.models.evidences import TaskEvidence
 from db.models.kpi import (
     AuditLog,

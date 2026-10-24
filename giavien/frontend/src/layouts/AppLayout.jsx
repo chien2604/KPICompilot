@@ -37,6 +37,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { authApi } from "../api/authApi";
 import FloatingCopilot from "../components/FloatingCopilot";
 import BrandMark from "../components/BrandMark";
+import HeaderInternalChat from "../components/HeaderInternalChat";
 
 const { Header, Sider, Content } = Layout;
 
@@ -269,6 +270,7 @@ export default function AppLayout() {
             />
           </div>
           <div className="app-header__right">
+            <HeaderInternalChat />
             <div className="app-header__datetime">
               <CalendarOutlined />
               <span>{WEEKDAYS[now.getDay()]},</span>

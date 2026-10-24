@@ -31,6 +31,8 @@ RUN apt-get update \
         libgomp1 \
         libmagic1 \
         libpq5 \
+        libreoffice-writer libreoffice-calc libreoffice-impress \
+        fontconfig fonts-dejavu-core fonts-liberation2 fonts-noto-core \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 kpi \
     && useradd --uid 10001 --gid kpi --create-home --shell /usr/sbin/nologin kpi
@@ -40,6 +42,7 @@ COPY --from=builder /opt/venv /opt/venv
 WORKDIR /app
 
 COPY --chown=kpi:kpi backend/ /app/
+COPY backend/fonts/ /usr/local/share/fonts/chat-office/
 COPY --chown=kpi:kpi ["chuẩn DS chấm công P.GV.xlsx", "/app/import-data/personnel.xlsx"]
 COPY --chown=kpi:kpi ["DM công việc gửi kèm QĐ 15.6.xlsx", "/app/import-data/work-catalog.xlsx"]
 COPY --chown=kpi:kpi ["Bản đánh giá cá nhân -  Đ.c Tùng Trp KT.docx", "/app/import-data/nguyen-huu-tung-kpi.docx"]
@@ -47,6 +50,7 @@ COPY --chown=kpi:kpi ["qd_ban_hanh_tieu_chi_335_2026020260615104129128_Signed.pd
 COPY --chmod=755 backend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 RUN mkdir -p /app/storage/uploads /app/storage/kuzu_db /app/storage/imports \
+    && fc-cache -f \
     && chown -R kpi:kpi /app/storage /app/import-data
 
 EXPOSE 8018
@@ -55,4 +59,4 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=5 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8018/health', timeout=3)" || exit 1
 
 ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8018", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips=*"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8018", "--workers", "1", "--ws-max-size", "16384", "--proxy-headers", "--forwarded-allow-ips=*"]

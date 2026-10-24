@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     use_real_embeddings: bool = False
     ocr_api_url: str = "http://localhost:9292"
     storage_dir: Path = BASE_DIR / "storage"
+    chat_office_engine: str = "auto"
+    chat_libreoffice_path: str | None = None
+    chat_preview_timeout_seconds: int = 90
     upload_dir: Path = BASE_DIR / "storage" / "uploads"
     kuzu_db_path: Path = BASE_DIR / "storage" / "kuzu_db"
     import_dir: Path = BASE_DIR / "storage" / "imports"
