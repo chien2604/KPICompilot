@@ -21,6 +21,8 @@ from services.audit_service import record_audit_event
 from services.task_service import (
     TaskService,
     effective_task_status_expression,
+    mark_assignment_submitted,
+    sync_task_status,
     task_to_dict,
 )
 from sqlalchemy import extract, func
@@ -230,21 +232,22 @@ def update_status(
             status_code=400,
             detail="Trạng thái hợp lệ: NOT_STARTED, IN_PROGRESS hoặc SUBMITTED.",
         )
-    before = {"status": assignment.status, "progress_percent": assignment.progress_percent}
-    assignment.status = payload.status
-    if payload.progress_percent is not None:
-        assignment.progress_percent = payload.progress_percent
     if payload.status == "SUBMITTED":
-        from datetime import datetime
-
-        if not any(item.assignment_id == assignment.id for item in task.evidences):
+        if not any(item.assignment_id == assignment.id and item.result_type == "PRIMARY_OUTPUT"
+                   and item.verification_status in {"PENDING_REVIEW", "VERIFIED"}
+                   for item in task.evidences):
             raise HTTPException(status_code=400, detail="Cần nộp ít nhất một sản phẩm đầu ra.")
-        assignment.submitted_at = datetime.utcnow()
-        assignment.progress_percent = 100
-    statuses = {item.status for item in task.assignments}
-    task.status = "SUBMITTED" if statuses == {"SUBMITTED"} else (
-        "IN_PROGRESS" if statuses - {"NOT_STARTED"} else "NOT_STARTED"
-    )
+    before = {"status": assignment.status, "progress_percent": assignment.progress_percent}
+    if payload.status == "SUBMITTED":
+        mark_assignment_submitted(assignment)
+    else:
+        assignment.status = payload.status
+        assignment.submitted_at = None
+        if payload.status == "NOT_STARTED":
+            assignment.progress_percent = 0
+        elif payload.progress_percent is not None:
+            assignment.progress_percent = payload.progress_percent
+        sync_task_status(task)
     record_audit_event(
         db,
         actor_id=current_user.id,
@@ -290,6 +293,7 @@ def verify_assignment_result(
         raise HTTPException(status_code=400, detail="Sản phẩm chưa ở trạng thái chờ xác minh.")
     has_verified_output = db.query(TaskEvidence.id).filter(
         TaskEvidence.assignment_id == assignment.id,
+        TaskEvidence.result_type == "PRIMARY_OUTPUT",
         TaskEvidence.verification_status == "VERIFIED",
     ).first()
     if has_verified_output is None:
@@ -330,9 +334,7 @@ def verify_assignment_result(
         assignment.delay_exception_supporting_record = payload.delay_exception_supporting_record
         assignment.delay_exception_verified_by = current_user.id
         assignment.delay_exception_verified_at = datetime.utcnow()
-    if all(item.status == "VERIFIED" for item in assignment.task.assignments):
-        assignment.task.status = "VERIFIED"
-        assignment.task.completed_at = datetime.utcnow()
+    sync_task_status(assignment.task)
     record_audit_event(
         db,
         actor_id=current_user.id,

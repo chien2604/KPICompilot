@@ -1,0 +1,289 @@
+/* Scope the overview charts across the existing theme layers. */
+body .page .dashboard-chart-card.ant-card {
+  border-color: #e6eaf0 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 3px 16px rgb(25 41 67 / 3%) !important;
+  overflow: hidden;
+}
+body .page .dashboard-chart-card > .ant-card-head {
+  height: 78px;
+  min-height: 78px !important;
+  padding-inline: 20px !important;
+  border-bottom-color: #eef1f5 !important;
+}
+.dashboard-chart-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 11px;
+  white-space: normal;
+}
+.dashboard-chart-heading__icon {
+  display: flex;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e5eef8;
+  border-radius: 11px;
+  color: #4876b0;
+  background: #f2f6fc;
+  font-size: 17px;
+}
+.dashboard-chart-heading__icon--trend {
+  color: #b64753;
+  background: #fdf1f2;
+  border-color: #f7e3e6;
+}
+.dashboard-chart-heading__text {
+  min-width: 0;
+}
+.dashboard-chart-heading strong {
+  display: block;
+  color: #273449;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.dashboard-chart-heading small {
+  display: block;
+  margin-top: 3px;
+  color: #8a94a5;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+body .page .dashboard-chart-card > .ant-card-body {
+  height: 320px;
+  min-height: 320px;
+  flex: 0 0 320px !important;
+  padding: 18px 20px !important;
+}
+.dashboard-chart-card .kpi-chart {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 284px;
+  flex-direction: column;
+  gap: 12px;
+}
+.kpi-chart-summary {
+  display: flex;
+  height: 52px;
+  min-height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.kpi-chart-eyebrow {
+  display: block;
+  color: #7f8a9b;
+  font-size: 11px;
+  line-height: 16px;
+}
+.kpi-chart-value {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  color: #253247;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -1px;
+  line-height: 36px;
+  font-variant-numeric: tabular-nums;
+}
+.kpi-chart-value > span {
+  color: #98a1af;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.kpi-chart-pill {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 9px;
+  color: #6f7d90;
+  background: #f3f5f8;
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.kpi-chart-pill--up {
+  color: #19815e;
+  background: #edf8f2;
+}
+.kpi-chart-pill--down {
+  color: #bb4653;
+  background: #fdf0f2;
+}
+.kpi-trend-comparison {
+  min-width: 0;
+  text-align: right;
+}
+.kpi-trend-period {
+  display: block;
+  margin-top: 4px;
+  color: #98a1af;
+  font-size: 10px;
+  line-height: 14px;
+}
+.dashboard-chart-card .donut-chart-wrap {
+  height: 220px;
+  flex-direction: row;
+  gap: 16px;
+}
+.dashboard-chart-card .donut-chart-main {
+  width: 180px;
+  min-width: 96px;
+  flex: 0 1 180px;
+}
+.dashboard-chart-card .donut-chart-center__total {
+  color: #2c394d;
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-chart-card .donut-chart-center__label {
+  margin-top: 6px;
+  color: #98a1af;
+  font-size: 10px;
+}
+.dashboard-chart-card .donut-chart-legend {
+  width: auto;
+  min-width: 0;
+  flex: 1 0 138px;
+  gap: 0;
+}
+.dashboard-chart-card .donut-chart-legend__item {
+  display: grid;
+  min-height: 40px;
+  grid-template-columns: 7px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding-block: 4px;
+  border-bottom: 1px solid #f1f3f7;
+}
+.dashboard-chart-card .donut-chart-legend__item:last-child {
+  border-bottom: 0;
+}
+.dashboard-chart-card .donut-chart-legend__dot {
+  width: 7px;
+  height: 7px;
+}
+.dashboard-chart-card .donut-chart-legend__name {
+  min-width: 0;
+  color: #687589;
+  font-size: 11px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+.donut-chart-legend__numbers {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-chart-card .donut-chart-legend__value {
+  color: #344258;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 18px;
+}
+.donut-chart-legend__percent {
+  color: #a0a9b7;
+  font-size: 10px;
+  line-height: 13px;
+}
+.kpi-chart-tooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 200px;
+  padding: 11px 13px;
+  color: #8a94a5;
+  background: #fff;
+  border: 1px solid #e8ecf2;
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgb(25 41 67 / 9%);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.kpi-chart-tooltip__label {
+  color: #778497;
+  font-size: 11px;
+}
+.kpi-chart-tooltip strong {
+  color: #273449;
+  font-size: 15px;
+  font-weight: 650;
+}
+.kpi-chart-tooltip small {
+  color: #8a94a5;
+  font-size: 10px;
+  font-weight: 400;
+}
+.kpi-chart-empty {
+  display: flex;
+  height: 220px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: #98a1af;
+  font-size: 11px;
+  text-align: center;
+}
+.kpi-chart-empty strong {
+  color: #768398;
+  font-size: 12px;
+  font-weight: 500;
+}
+.kpi-chart-empty__bars {
+  display: flex;
+  height: 38px;
+  align-items: flex-end;
+  gap: 5px;
+  margin-bottom: 7px;
+}
+.kpi-chart-empty__bars i {
+  width: 8px;
+  height: 17px;
+  background: #e5eaf2;
+  border-radius: 3px;
+}
+.kpi-chart-empty__bars i:nth-child(2n) {
+  height: 27px;
+}
+.kpi-chart-empty__bars i:nth-child(3) {
+  height: 36px;
+}
+@media (max-width: 560px) {
+  body .page .dashboard-chart-card > .ant-card-head {
+    padding-inline: 14px !important;
+  }
+  body .page .dashboard-chart-card > .ant-card-body {
+    padding-inline: 14px !important;
+  }
+  .dashboard-chart-heading {
+    gap: 9px;
+  }
+  .dashboard-chart-heading strong {
+    font-size: 13px;
+  }
+  .dashboard-chart-card .donut-chart-wrap {
+    gap: 12px;
+  }
+}
+@media (max-width: 359px) {
+  .dashboard-chart-card .donut-chart-legend {
+    flex-basis: 124px;
+  }
+  .dashboard-chart-card .donut-chart-main {
+    min-width: 82px;
+  }
+}

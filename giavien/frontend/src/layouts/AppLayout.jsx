@@ -38,6 +38,8 @@ import { authApi } from "../api/authApi";
 import FloatingCopilot from "../components/FloatingCopilot";
 import BrandMark from "../components/BrandMark";
 import HeaderInternalChat from "../components/HeaderInternalChat";
+import { useEvaluationData } from "../contexts/EvaluationDataContext";
+import { currentEvaluationMonth } from "../utils/evaluationData";
 
 const { Header, Sider, Content } = Layout;
 
@@ -67,6 +69,7 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout, isAdmin } = useAuth();
+  const evaluationData = useEvaluationData();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
@@ -120,12 +123,21 @@ export default function AppLayout() {
     ...(["UBND_AUTHORITY", "UNIT_HEAD", "UNIT_DEPUTY"].includes(
       user?.organization_role,
     ) || isAdmin
-      ? [{ key: "/heatmap", icon: <HeatMapOutlined />, label: "Heatmap" }]
+      ? [{ key: "/heatmap", icon: <HeatMapOutlined />, label: "Sơ đồ" }]
       : []),
     { key: `/employees/${userId}`, icon: <TeamOutlined />, label: "Hồ sơ" },
     { key: "/tasks", icon: <ProjectOutlined />, label: "Công việc" },
     { key: "/evidences", icon: <FileSearchOutlined />, label: "Minh chứng" },
-    { key: `/kpi/${userId}`, icon: <FileDoneOutlined />, label: "Đánh giá" },
+    {
+      key: `/kpi/${userId}`,
+      icon: <FileDoneOutlined />,
+      label: "Đánh giá",
+      onMouseEnter: () => {
+        const month = currentEvaluationMonth();
+        if (!evaluationData.get(userId, month))
+          evaluationData.refresh(userId, month).catch(() => {});
+      },
+    },
     { key: "/copilot", icon: <RobotOutlined />, label: "Trợ lý" },
     { key: "/reports", icon: <ProfileOutlined />, label: "Báo cáo" },
     ...(isAdmin

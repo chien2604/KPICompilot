@@ -15,6 +15,8 @@ import ReportsPage from "./pages/ReportsPage.jsx";
 import AdminPage from "./pages/AdminPage.jsx";
 import InternalChatPage from "./pages/InternalChatPage.jsx";
 import { InternalChatProvider } from "./contexts/InternalChatContext";
+import { DashboardDataProvider } from "./contexts/DashboardDataContext";
+import { EvaluationDataProvider } from "./contexts/EvaluationDataContext";
 
 // Tuyến trang chỉ dành cho quản trị viên.
 /** Bảo vệ tuyến quản trị và chỉ cho phép tài khoản quản trị truy cập. */
@@ -39,7 +41,11 @@ export default function App() {
             <Route
               element={
                 <ProtectedRoute>
-                  <AppLayout />
+                  <DashboardDataProvider>
+                    <EvaluationDataProvider>
+                      <AppLayout />
+                    </EvaluationDataProvider>
+                  </DashboardDataProvider>
                 </ProtectedRoute>
               }
             >

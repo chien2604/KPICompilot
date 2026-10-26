@@ -1,4 +1,6 @@
 export const statusLabel = {
+  VERIFIED: "Đã xác minh",
+  SUBMITTED: "Chờ xác minh",
   COMPLETED: "Hoàn thành",
   IN_PROGRESS: "Đang thực hiện",
   OVERDUE: "Quá hạn",

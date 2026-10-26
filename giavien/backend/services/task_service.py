@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import datetime
 import logging
 
@@ -15,6 +16,32 @@ from services.work_catalog_service import is_catalog_item_assignable
 
 OPEN_TASK_STATUSES = ("NOT_STARTED", "IN_PROGRESS")
 LOGGER = logging.getLogger(__name__)
+
+
+def sync_task_status(task: Task) -> None:
+    """Tổng hợp trạng thái từ tất cả người thực hiện, kể cả phần đã xác minh."""
+
+    statuses = {item.status for item in task.assignments}
+    if statuses == {"VERIFIED"}:
+        task.status = "VERIFIED"
+        task.completed_at = task.completed_at or datetime.utcnow()
+    elif statuses and statuses <= {"SUBMITTED", "VERIFIED"}:
+        task.status = "SUBMITTED"
+        task.completed_at = None
+    else:
+        task.status = "IN_PROGRESS" if statuses - {"NOT_STARTED"} else "NOT_STARTED"
+        task.completed_at = None
+
+
+def mark_assignment_submitted(assignment: TaskAssignment) -> None:
+    """Nộp sản phẩm và cập nhật tiến độ trong cùng giao dịch với minh chứng."""
+
+    if assignment.status == "VERIFIED" or assignment.task.status == "VERIFIED":
+        raise ValueError("Phân công đã xác minh nên không thể nộp thêm sản phẩm.")
+    assignment.status = "SUBMITTED"
+    assignment.progress_percent = 100
+    assignment.submitted_at = datetime.utcnow()
+    sync_task_status(assignment.task)
 
 
 def effective_task_status_expression():
@@ -47,6 +74,12 @@ def effective_task_status(task: Task) -> str:
 def task_to_dict(task: Task) -> dict:
     """Chuẩn hóa một nhiệm vụ cho mọi API hiển thị nhiệm vụ."""
 
+    evidence_counts = Counter(item.assignment_id for item in task.evidences)
+    verified_counts = Counter(item.assignment_id for item in task.evidences
+                              if item.result_type == "PRIMARY_OUTPUT" and item.verification_status == "VERIFIED")
+    submitted_counts = Counter(item.assignment_id for item in task.evidences
+                               if item.result_type == "PRIMARY_OUTPUT"
+                               and item.verification_status in {"PENDING_REVIEW", "VERIFIED"})
     return {
         "id": task.id,
         "title": task.title,
@@ -67,6 +100,7 @@ def task_to_dict(task: Task) -> dict:
         "priority": task.priority,
         "created_at": task.created_at,
         "updated_at": task.updated_at,
+        "completed_at": task.completed_at,
         "assignees": [
             {
                 "assignment_id": item.id,
@@ -75,6 +109,11 @@ def task_to_dict(task: Task) -> dict:
                 "progress_percent": item.progress_percent,
                 "status": item.status,
                 "submitted_at": item.submitted_at,
+                "result_verified_at": item.result_verified_at,
+                "result_verification_note": item.result_verification_note,
+                "evidence_count": evidence_counts[item.id],
+                "submitted_output_count": submitted_counts[item.id],
+                "verified_output_count": verified_counts[item.id],
                 "self_score": item.self_score,
                 "leader_score": item.leader_score,
                 "final_score": item.final_score,

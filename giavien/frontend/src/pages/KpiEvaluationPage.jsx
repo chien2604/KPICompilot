@@ -10,8 +10,7 @@ import {
   Progress,
   Row,
   Select,
-  Space,
-  Spin,
+  Skeleton,
   Table,
   Tag,
   Typography,
@@ -24,12 +23,15 @@ import {
   SaveOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { authApi } from "../api/authApi";
 import { kpiApi } from "../api/kpiApi";
 import { useAuth } from "../contexts/AuthContext";
-import { riskColor, riskLevelLabel } from "../utils/formatters";
+import { kpiTemplateLabel, riskLevelLabel } from "../utils/formatters";
+import "../styles/review-workspace.css";
+import { useEvaluationData } from "../contexts/EvaluationDataContext";
+import { currentEvaluationMonth } from "../utils/evaluationData";
 
 const MANAGEMENT_FIELDS = [
   ["implementation_level", "Năng lực tổ chức thực hiện"],
@@ -40,16 +42,34 @@ const NGUYEN_HUU_TUNG_KPI_TEMPLATE = "NGUYEN_HUU_TUNG_TRUONG_PHONG_KINH_TE";
 /** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
 export default function KpiEvaluationPage() {
   const { userId } = useParams();
+  const month = currentEvaluationMonth();
+  return (
+    <KpiEvaluation key={`${userId}:${month}`} userId={userId} month={month} />
+  );
+}
+
+function KpiEvaluation({ userId, month }) {
   const navigate = useNavigate();
+  const evaluationData = useEvaluationData();
+  const initialData = evaluationData.get(userId, month);
   const { user: currentUser } = useAuth();
   const [form] = Form.useForm();
-  const [profile, setProfile] = useState(null);
-  const [score, setScore] = useState(null);
-  const [criteria, setCriteria] = useState([]);
+  const [profile, setProfile] = useState(
+    initialData ? { user: initialData.user } : null,
+  );
+  const [score, setScore] = useState(initialData?.score ?? null);
+  const [criteria, setCriteria] = useState(initialData?.criteria ?? []);
+  const [inputs, setInputs] = useState(initialData?.inputs ?? {});
   const [selectableUsers, setSelectableUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialData);
+  const [refreshing, setRefreshing] = useState(true);
+  const [peopleLoading, setPeopleLoading] = useState(false);
+  const peopleRequest = useRef(null);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const request = useRef(0);
 
   const isSelf =
     String(currentUser?.user_id ?? currentUser?.id) === String(userId);
@@ -59,53 +79,65 @@ export default function KpiEvaluationPage() {
       String(currentUser?.user_id ?? currentUser?.id);
 
   /** Nạp dữ liệu cần thiết cho màn hình hiện tại. */
-  const load = async () => {
-    setLoading(true);
+  const load = async ({ reuseRecent = false } = {}) => {
+    const version = ++request.current;
+    setLoading(!evaluationData.get(userId, month));
+    setRefreshing(true);
+    setLoadError("");
     try {
-      const profileData = await kpiApi.profile(userId);
-      setProfile(profileData);
-      const [criterionData, inputData, scoreData] = await Promise.all([
-        kpiApi.criteria(profileData.user.kpi_role_template),
-        kpiApi.assessmentInputs(userId).catch(() => ({
-          common_scores: {},
-          management_metrics: {},
-        })),
-        kpiApi.score(userId).catch(() => null),
-      ]);
-      setCriteria(criterionData);
-      setScore(scoreData);
+      const data = await evaluationData.refresh(userId, month, { reuseRecent });
+      if (version !== request.current) return;
+      setProfile({ user: data.user });
+      setCriteria(data.criteria);
+      setScore(data.score);
+      setInputs(data.inputs);
+      form.resetFields();
       form.setFieldsValue({
         common_scores: isSelf
-          ? inputData.self_scores
-          : inputData.reviewed_scores,
-        management_review: inputData.management_review,
+          ? data.inputs.self_scores
+          : data.inputs.reviewed_scores,
+        management_review: data.inputs.management_review,
       });
+      setDirty(false);
     } catch (error) {
-      setProfile(null);
-      message.error(error.response?.data?.detail || "Không thể tải hồ sơ KPI.");
+      if (version !== request.current) return;
+      if (!evaluationData.get(userId, month)) setProfile(null);
+      setLoadError(error.response?.data?.detail || "Không thể tải hồ sơ KPI.");
     } finally {
-      setLoading(false);
+      if (version === request.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
-  useEffect(() => {
-    authApi
+  const loadPeople = () => {
+    if (peopleRequest.current || selectableUsers.length) return;
+    setPeopleLoading(true);
+    peopleRequest.current = authApi
       .assignableUsers()
       .then(setSelectableUsers)
-      .catch(() => setSelectableUsers([]));
-  }, []);
+      .catch(() =>
+        message.error("Không tải được danh sách cán bộ. Vui lòng thử lại."),
+      )
+      .finally(() => {
+        setPeopleLoading(false);
+        peopleRequest.current = null;
+      });
+  };
 
   useEffect(() => {
-    load();
-  }, [userId]);
+    load({ reuseRecent: true });
+    return () => {
+      request.current += 1;
+    };
+  }, [userId, month, evaluationData]);
 
   const groupedUsers = useMemo(() => {
-    const users = currentUser?.is_admin
-      ? selectableUsers
-      : [
-          ...(profile?.user?.id === currentUser?.user_id ? [profile.user] : []),
-          ...selectableUsers,
-        ];
+    const users = [
+      ...(profile?.user ? [profile.user] : []),
+      ...selectableUsers,
+    ];
     const uniqueUsers = [
       ...new Map(users.map((person) => [person.id, person])).values(),
     ];
@@ -126,26 +158,58 @@ export default function KpiEvaluationPage() {
 
   /** Kiểm tra và lưu dữ liệu do người dùng nhập. */
   const saveAndRecompute = async () => {
-    const values = await form.validateFields();
-    setSaving(true);
     try {
+      const values = await form.validateFields();
+      setSaving(true);
+      evaluationData.invalidate(userId, month);
       if (isSelf) {
-        await kpiApi.saveSelfAssessment(userId, {
-          common_scores: values.common_scores || {},
+        const savedInputs = await kpiApi.saveSelfAssessment(
+          userId,
+          {
+            common_scores: values.common_scores || {},
+          },
+          month,
+        );
+        setInputs(savedInputs);
+        evaluationData.remember(userId, month, {
+          user: profile.user,
+          criteria,
+          score,
+          inputs: savedInputs,
+          period_month: month,
         });
         message.success("Đã lưu tự đánh giá tháng.");
       } else {
-        await kpiApi.reviewAssessment(userId, {
-          common_scores: values.common_scores || {},
-          implementation_level: values.management_review?.implementation_level,
-          cohesion_level: values.management_review?.cohesion_level,
-        });
-        const result = await kpiApi.recompute(userId);
+        const savedInputs = await kpiApi.reviewAssessment(
+          userId,
+          {
+            common_scores: values.common_scores || {},
+            implementation_level:
+              values.management_review?.implementation_level,
+            cohesion_level: values.management_review?.cohesion_level,
+          },
+          month,
+        );
+        setInputs(savedInputs);
+        setScore(null);
+        const result = await kpiApi.recompute(userId, month);
         setScore(result);
+        evaluationData.remember(userId, month, {
+          user: profile.user,
+          criteria,
+          score: result,
+          inputs: savedInputs,
+          period_month: month,
+        });
         message.success("Đã duyệt đầu vào và tính điểm theo dõi tháng.");
       }
+      setDirty(false);
     } catch (error) {
-      message.error(error.response?.data?.detail || "Không thể tính lại KPI.");
+      if (!error.errorFields)
+        message.error(
+          error.response?.data?.detail ||
+            "Không thể lưu đánh giá hoặc tính lại KPI.",
+        );
     } finally {
       setSaving(false);
     }
@@ -155,8 +219,15 @@ export default function KpiEvaluationPage() {
   const confirmTrackingScore = async () => {
     setConfirming(true);
     try {
-      const result = await kpiApi.confirmScore(userId);
+      const result = await kpiApi.confirmScore(userId, month);
       setScore(result);
+      evaluationData.remember(userId, month, {
+        user: profile.user,
+        criteria,
+        score: result,
+        inputs,
+        period_month: month,
+      });
       message.success("Đã xác nhận điểm theo dõi của kỳ hiện tại.");
     } catch (error) {
       message.error(
@@ -167,8 +238,26 @@ export default function KpiEvaluationPage() {
     }
   };
 
-  if (loading) return <Spin fullscreen />;
-  if (!profile) return <Empty description="Không có dữ liệu hồ sơ" />;
+  if (loading)
+    return (
+      <div className="page review-workspace">
+        <section className="review-panel">
+          <Skeleton active paragraph={{ rows: 10 }} />
+        </section>
+      </div>
+    );
+  if (!profile)
+    return (
+      <div className="page review-workspace">
+        <Alert
+          type="error"
+          showIcon
+          message="Chưa tải được hồ sơ KPI"
+          description={loadError}
+          action={<Button onClick={load}>Thử lại</Button>}
+        />
+      </div>
+    );
 
   const target = profile.user;
   const isIndividualTemplate =
@@ -178,29 +267,75 @@ export default function KpiEvaluationPage() {
   );
   const missingInputs = score?.breakdown_json?.missing_inputs || [];
   const breakdown = score?.breakdown_json?.breakdown || [];
+  const missingInputLabel = (item) => {
+    if (typeof item !== "string")
+      return (
+        item?.message || item?.label || item?.name || "Cần bổ sung dữ liệu"
+      );
+    const labels = {
+      TASK_ASSIGNMENTS: "Chưa có nhiệm vụ trong kỳ",
+      d: "Kết quả nhân sự thuộc phạm vi quản lý",
+      implementation_level: "Năng lực tổ chức thực hiện",
+      cohesion_level: "Đoàn kết nội bộ",
+    };
+    if (labels[item]) return labels[item];
+    const [prefix, code] = item.includes(":")
+      ? item.split(":")
+      : ["DUYET", item];
+    const criterion = criteria.find((row) => row.criterion_code === code);
+    return `${["SELF", "TU_DANH_GIA"].includes(prefix) ? "Tự đánh giá" : "Duyệt đánh giá"}: ${criterion?.criterion_name || code}`;
+  };
 
   return (
-    <Space direction="vertical" size={18} className="page">
-      <div className="page-title-row">
+    <div className="page review-workspace kpi-evaluation">
+      <header className="review-page-header">
         <div>
-          <Typography.Title level={3} style={{ margin: 0 }}>
-            Theo dõi KPI tháng theo Nghị định 335
-          </Typography.Title>
-          <Typography.Text type="secondary">
+          <span className="review-eyebrow">
+            KỲ ĐÁNH GIÁ ·{" "}
+            {new Date(`${month}-01T00:00:00`).toLocaleDateString("vi-VN", {
+              month: "2-digit",
+              year: "numeric",
+            })}
+          </span>
+          <h1>Đánh giá KPI</h1>
+          <p>
             {isIndividualTemplate
               ? "Mẫu riêng của Nguyễn Hữu Tùng · Trưởng phòng Kinh tế"
-              : "Danh mục 371 mã công việc · UBND phường Gia Viên"}
-          </Typography.Text>
+              : "Theo dõi kết quả tháng theo Nghị định 335 · UBND phường Gia Viên"}
+          </p>
         </div>
-        <Select
-          showSearch
-          optionFilterProp="label"
-          options={groupedUsers}
-          value={Number(userId)}
-          onChange={(value) => navigate(`/kpi/${value}`)}
-          style={{ width: 390 }}
+        <div className="kpi-evaluation__person-select">
+          <label>Cán bộ được đánh giá</label>
+          <Select
+            disabled={saving || confirming}
+            aria-label="Cán bộ được đánh giá"
+            loading={peopleLoading}
+            onDropdownVisibleChange={(open) => {
+              if (open) loadPeople();
+            }}
+            showSearch
+            optionFilterProp="label"
+            options={groupedUsers}
+            value={Number(userId)}
+            onChange={(value) => navigate(`/kpi/${value}`)}
+            style={{ width: "100%" }}
+          />
+        </div>
+      </header>
+      {refreshing && (
+        <div className="review-muted" role="status">
+          Đang cập nhật dữ liệu đánh giá…
+        </div>
+      )}
+      {loadError && (
+        <Alert
+          type="warning"
+          showIcon
+          message="Chưa cập nhật được dữ liệu mới"
+          description={loadError}
+          action={<Button onClick={() => load()}>Thử lại</Button>}
         />
-      </div>
+      )}
 
       {!target.is_kpi_eligible && (
         <Alert
@@ -213,7 +348,7 @@ export default function KpiEvaluationPage() {
 
       {target.is_kpi_eligible && (
         <>
-          <Row gutter={[16, 16]}>
+          <Row gutter={[16, 16]} className="kpi-evaluation__overview">
             <Col xs={24} lg={8}>
               <Card className="kpi-person-card">
                 <div className="kpi-person-card__identity">
@@ -228,18 +363,31 @@ export default function KpiEvaluationPage() {
                     <small>{target.department}</small>
                   </div>
                 </div>
-                <Tag>{target.kpi_role_template}</Tag>
+                <Tag color="blue">
+                  {kpiTemplateLabel[target.kpi_role_template] ||
+                    "Mẫu KPI hiện hành"}
+                </Tag>
+                <p className="review-muted">
+                  {isSelf
+                    ? "Bạn đang tự đánh giá kết quả công tác."
+                    : canReview
+                      ? "Bạn có thẩm quyền duyệt đánh giá hồ sơ này."
+                      : "Bạn đang xem kết quả đánh giá."}
+                </p>
               </Card>
             </Col>
             <Col xs={24} lg={16}>
               <Card title="Kết quả hiện tại" className="kpi-result-card">
                 {score ? (
                   <Row gutter={20} align="middle">
-                    <Col flex="180px">
+                    <Col flex="118px">
                       <Progress
                         type="dashboard"
+                        size={104}
                         percent={score.total_score}
-                        strokeColor={riskColor(score.total_score)}
+                        strokeColor={
+                          score.risk_level === "HIGH" ? "#dc2626" : "#2563eb"
+                        }
                         format={(value) => `${value}/100`}
                       />
                     </Col>
@@ -247,7 +395,15 @@ export default function KpiEvaluationPage() {
                       <Typography.Title level={4}>
                         {score.reference_level || score.classification}
                       </Typography.Title>
-                      <Tag color={riskColor(score.total_score)}>
+                      <Tag
+                        color={
+                          score.risk_level === "HIGH"
+                            ? "red"
+                            : score.risk_level === "MEDIUM"
+                              ? "gold"
+                              : "blue"
+                        }
+                      >
                         Rủi ro{" "}
                         {riskLevelLabel[score.risk_level] || score.risk_level}
                       </Tag>
@@ -278,7 +434,18 @@ export default function KpiEvaluationPage() {
           </Row>
 
           {(isSelf || canReview) && (
-            <Form form={form} layout="vertical">
+            <Form
+              form={form}
+              initialValues={{
+                common_scores: isSelf
+                  ? inputs.self_scores
+                  : inputs.reviewed_scores,
+                management_review: inputs.management_review,
+              }}
+              layout="vertical"
+              onValuesChange={() => setDirty(true)}
+              disabled={saving || confirming || refreshing || !!loadError}
+            >
               <Row gutter={[16, 16]} align="top">
                 <Col xs={24} xl={18}>
                   <Card
@@ -336,11 +503,13 @@ export default function KpiEvaluationPage() {
                           <Form.Item label="Kết quả nhân sự trực thuộc">
                             <InputNumber
                               disabled
-                              value={
-                                score?.breakdown_json?.breakdown?.[1]?.metrics?.find(
-                                  (item) => item.code === "d",
-                                )?.ratio * 100 || 0
-                              }
+                              value={(() => {
+                                const ratio = breakdown
+                                  .flatMap((group) => group.metrics || [])
+                                  .find((item) => item.code === "d")?.ratio;
+                                return ratio == null ? null : ratio * 100;
+                              })()}
+                              placeholder="Chưa có dữ liệu"
                               addonAfter="%"
                             />
                           </Form.Item>
@@ -379,20 +548,33 @@ export default function KpiEvaluationPage() {
                       <BulbOutlined />
                     </div>
                     <Typography.Title level={5}>
-                      Gợi ý đánh giá
+                      Kiểm tra trước khi lưu
                     </Typography.Title>
                     {missingInputs.length ? (
                       <Alert
                         type="warning"
                         showIcon
                         message={`${missingInputs.length} đầu vào đang thiếu`}
-                        description="Bổ sung đầy đủ dữ liệu để Rule Engine tính kết quả chính thức."
+                        description="Bổ sung dữ liệu trước khi xác nhận kết quả."
                       />
-                    ) : (
+                    ) : score?.breakdown_json?.is_complete === true ? (
                       <div className="kpi-assistant-card__complete">
                         <CheckCircleOutlined />
                         <span>Các đầu vào hiện đã đầy đủ.</span>
                       </div>
+                    ) : (
+                      <p className="review-muted">
+                        {score
+                          ? "Kết quả chưa đủ điều kiện xác nhận."
+                          : "Chưa có kết quả tính điểm để kiểm tra đầu vào."}
+                      </p>
+                    )}
+                    {missingInputs.length > 0 && (
+                      <ul className="review-observations">
+                        {missingInputs.map((item, index) => (
+                          <li key={index}>{missingInputLabel(item)}</li>
+                        ))}
+                      </ul>
                     )}
                     <div className="kpi-assistant-card__tips">
                       <strong>
@@ -404,28 +586,48 @@ export default function KpiEvaluationPage() {
                       <span>
                         Gợi ý chỉ để tham khảo, không tự sửa điểm đã nhập.
                       </span>
+                      <span>
+                        {isSelf
+                          ? "Lưu tự đánh giá để người quản lý duyệt và tính điểm."
+                          : "Lưu và tính lại điểm trước khi xác nhận kết quả tháng."}
+                      </span>
                     </div>
                   </Card>
                 </Col>
               </Row>
 
               <div className="kpi-sticky-actions">
-                <Button icon={<ReloadOutlined />} onClick={load}>
+                <span className="kpi-evaluation__save-state">
+                  {dirty ? "Có thay đổi chưa lưu" : "Đánh giá tháng hiện tại"}
+                </span>
+                <Button
+                  icon={<ReloadOutlined />}
+                  onClick={load}
+                  disabled={saving || confirming}
+                >
                   Tải lại
                 </Button>
                 <Button
                   type="primary"
                   icon={<SaveOutlined />}
                   loading={saving}
+                  disabled={refreshing || !!loadError || confirming}
                   onClick={saveAndRecompute}
                 >
-                  {isSelf ? "Lưu tự đánh giá" : "Lưu và tính điểm theo dõi"}
+                  {isSelf ? "Lưu tự đánh giá" : "Lưu và tính điểm"}
                 </Button>
                 {canReview && score && score.score_status !== "CONFIRMED" && (
                   <Button
                     icon={<CheckCircleOutlined />}
                     loading={confirming}
-                    disabled={missingInputs.length > 0}
+                    disabled={
+                      dirty ||
+                      refreshing ||
+                      !!loadError ||
+                      saving ||
+                      missingInputs.length > 0 ||
+                      score.breakdown_json?.is_complete !== true
+                    }
                     onClick={confirmTrackingScore}
                   >
                     Xác nhận điểm
@@ -435,11 +637,18 @@ export default function KpiEvaluationPage() {
             </Form>
           )}
 
-          <Card title="Breakdown Rule Engine" style={{ marginTop: 0 }}>
+          <Card
+            title="Cơ cấu điểm và căn cứ đánh giá"
+            className="kpi-evaluation__breakdown"
+          >
             <Table
               rowKey="group_code"
               pagination={false}
               dataSource={breakdown}
+              scroll={{ x: 620 }}
+              locale={{
+                emptyText: "Chưa có kết quả tính điểm cho tháng hiện tại",
+              }}
               columns={[
                 { title: "Nhóm", dataIndex: "group_name" },
                 { title: "Điểm tối đa", dataIndex: "max_score", width: 130 },
@@ -454,6 +663,6 @@ export default function KpiEvaluationPage() {
           </Card>
         </>
       )}
-    </Space>
+    </div>
   );
 }

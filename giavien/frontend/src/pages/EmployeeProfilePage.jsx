@@ -1,21 +1,27 @@
 import {
+  Alert,
   Avatar,
   Button,
-  Card,
-  Col,
   DatePicker,
   Empty,
+  Progress,
   Result,
-  Row,
-  Space,
+  Skeleton,
+  Spin,
+  Tabs,
   Tag,
-  Typography,
 } from "antd";
 import {
   BankOutlined,
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  FileTextOutlined,
   IdcardOutlined,
   MailOutlined,
+  PhoneOutlined,
   SafetyCertificateOutlined,
+  TeamOutlined,
+  TrophyOutlined,
   UserOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
@@ -25,89 +31,129 @@ import { useNavigate, useParams } from "react-router-dom";
 import { kpiApi } from "../api/kpiApi";
 import TaskTable from "../components/TaskTable";
 import {
+  formatDate,
   kpiTemplateLabel,
   organizationRoleLabel,
-  riskColor,
   riskLevelLabel,
-  formatDate,
 } from "../utils/formatters";
+import "../styles/employee-profile.css";
 
-/** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
-function InfoRow({ icon, label, value }) {
-  /** Kết xuất một trường hồ sơ nhân sự kèm nhãn. */
+const TASK_STATES = [
+  { value: "VERIFIED", label: "Hoàn thành", icon: CheckCircleOutlined },
+  {
+    value: "SUBMITTED",
+    label: "Chờ xác minh",
+    icon: SafetyCertificateOutlined,
+  },
+  { value: "IN_PROGRESS", label: "Đang thực hiện", icon: ClockCircleOutlined },
+  { value: "NOT_STARTED", label: "Chưa bắt đầu", icon: FileTextOutlined },
+  { value: "OVERDUE", label: "Quá hạn", icon: WarningOutlined },
+];
+const SCORE_STATUS = {
+  DRAFT: "Bản nháp",
+  PENDING_CONFIRMATION: "Chờ xác nhận",
+  CONFIRMED: "Đã xác nhận",
+};
+
+function InfoGroup({ title, icon, items, className = "" }) {
   return (
-    <div className="profile-info-row">
-      <span className="profile-info-row__icon">{icon}</span>
-      <span className="profile-info-row__label">{label}</span>
-      <span className="profile-info-row__value">{value || "—"}</span>
+    <section className={`employee-profile__info-group ${className}`}>
+      <h2>
+        {icon}
+        {title}
+      </h2>
+      <dl className="employee-profile__fields">
+        {items.map(([label, value]) => (
+          <div className="employee-profile__field" key={label}>
+            <dt>{label}</dt>
+            <dd>{value || "Chưa cập nhật"}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function KpiScoreCard({ score, month }) {
+  if (score?.total_score == null) {
+    return (
+      <div className="employee-profile__empty">
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description={`Chưa có điểm KPI tháng ${month.format("MM/YYYY")}`}
+        />
+        <p>Kết quả sẽ hiển thị khi điểm KPI của kỳ này được cập nhật.</p>
+      </div>
+    );
+  }
+  const numericScore = Number(score.total_score);
+  const confirmed = score.score_status === "CONFIRMED";
+  const scoreColor = numericScore < 70 ? "#dc2626" : "#2563eb";
+  return (
+    <div className="employee-profile__score-card">
+      <div className="employee-profile__score-circle">
+        <Progress
+          type="circle"
+          size={136}
+          percent={Math.min(100, Math.max(0, numericScore))}
+          strokeWidth={7}
+          strokeColor={scoreColor}
+          trailColor="#edf2f7"
+          format={() => (
+            <div className="employee-profile__score-number">
+              <strong style={{ color: scoreColor }}>
+                {numericScore.toLocaleString("vi-VN", {
+                  maximumFractionDigits: 2,
+                })}
+              </strong>
+              <span>/ 100 điểm</span>
+            </div>
+          )}
+        />
+        <span>Điểm KPI tổng hợp</span>
+      </div>
+      <dl className="employee-profile__score-details">
+        <div>
+          <dt>Mức đánh giá</dt>
+          <dd>
+            {score.reference_level ||
+              score.classification ||
+              "Chưa có đánh giá"}
+          </dd>
+        </div>
+        <div>
+          <dt>Trạng thái xác nhận</dt>
+          <dd>
+            <Tag
+              className={`employee-profile__chip ${confirmed ? "is-confirmed" : ""}`}
+            >
+              {confirmed ? <CheckCircleOutlined /> : <ClockCircleOutlined />}
+              {SCORE_STATUS[score.score_status] || "Chưa xác định"}
+            </Tag>
+            {confirmed && score.confirmed_at && (
+              <span className="employee-profile__confirmed-date">
+                Ngày {formatDate(score.confirmed_at)}
+              </span>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Mức rủi ro</dt>
+          <dd
+            className={
+              score.risk_level === "HIGH" ? "employee-profile__warning" : ""
+            }
+          >
+            {riskLevelLabel[score.risk_level] ||
+              score.risk_level ||
+              "Chưa đánh giá"}
+          </dd>
+        </div>
+      </dl>
     </div>
   );
 }
 
-/** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
-function KpiScoreCard({ score }) {
-  /** Hiển thị điểm KPI hiện có mà không tự tạo dữ liệu thay thế. */
-  if (!score)
-    return <div className="profile-kpi-empty">Chưa có dữ liệu KPI</div>;
-
-  const color = riskColor(score.total_score);
-  const pct = Math.min(score.total_score / 100, 1);
-  const r = 80;
-  const circ = 2 * Math.PI * r;
-
-  return (
-    <div className="profile-kpi-card">
-      {/* Vòng tròn điểm */}
-      <div className="profile-kpi-circle-wrap">
-        <svg width="220" height="220" viewBox="0 0 220 220">
-          <circle
-            cx="110"
-            cy="110"
-            r={r}
-            fill="none"
-            stroke="#f1f5f9"
-            strokeWidth="14"
-          />
-          <circle
-            cx="110"
-            cy="110"
-            r={r}
-            fill="none"
-            stroke={color}
-            strokeWidth="14"
-            strokeDasharray={`${pct * circ} ${circ}`}
-            strokeLinecap="round"
-            transform="rotate(-90 110 110)"
-          />
-        </svg>
-        <div className="profile-kpi-circle-center">
-          <span className="profile-kpi-score" style={{ color }}>
-            {score.total_score}
-          </span>
-          <span className="profile-kpi-score-label">/100</span>
-        </div>
-      </div>
-
-      {/* Monthly reference level and operational risk */}
-      <div className="profile-kpi-meta">
-        <Tag
-          color={color}
-          style={{ fontSize: 14, padding: "4px 12px", borderRadius: 8 }}
-        >
-          {score.reference_level || score.classification}
-        </Tag>
-        <div className="profile-kpi-risk" style={{ color }}>
-          <WarningOutlined />
-          <span>
-            Rủi ro: {riskLevelLabel[score.risk_level] || score.risk_level}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
 export default function EmployeeProfilePage() {
   const { userId } = useParams();
   const navigate = useNavigate();
@@ -115,6 +161,9 @@ export default function EmployeeProfilePage() {
   const [score, setScore] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [scoreLoading, setScoreLoading] = useState(false);
+  const [scoreError, setScoreError] = useState(false);
+  const [scoreReload, setScoreReload] = useState(0);
   const [taskFilter, setTaskFilter] = useState(null);
   const [selectedMonth, setSelectedMonth] = useState(dayjs());
 
@@ -124,7 +173,7 @@ export default function EmployeeProfilePage() {
     setLoadError(null);
     setProfile(null);
     setScore(null);
-
+    setTaskFilter(null);
     kpiApi
       .profile(userId)
       .then((data) => {
@@ -138,7 +187,7 @@ export default function EmployeeProfilePage() {
             status: "403",
             title: "Không thể xem hồ sơ",
             message:
-              "Đồng chí không có quyền xem hồ sơ của cán bộ này. Chỉ được xem hồ sơ bản thân hoặc cán bộ thuộc phạm vi được phân quyền.",
+              "Đồng chí chỉ được xem hồ sơ bản thân hoặc cán bộ thuộc phạm vi được phân quyền.",
           });
         } else if (status === 404) {
           setLoadError({
@@ -157,7 +206,6 @@ export default function EmployeeProfilePage() {
       .finally(() => {
         if (active) setLoading(false);
       });
-
     return () => {
       active = false;
     };
@@ -166,41 +214,49 @@ export default function EmployeeProfilePage() {
   useEffect(() => {
     if (!profile || String(profile.user?.id) !== String(userId)) return;
     let active = true;
-    const month = selectedMonth.format("YYYY-MM");
     setScore(null);
+    setScoreError(false);
+    setScoreLoading(true);
     kpiApi
-      .score(userId, month)
+      .score(userId, selectedMonth.format("YYYY-MM"))
       .then((data) => {
         if (active) setScore(data);
       })
-      .catch(() => {
-        if (active) setScore(null);
+      .catch((error) => {
+        if (active && error.response?.status !== 404) setScoreError(true);
+      })
+      .finally(() => {
+        if (active) setScoreLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [profile, userId, selectedMonth]);
+  }, [profile, userId, selectedMonth, scoreReload]);
 
-  const tasks = profile?.tasks;
-
+  const tasks = useMemo(() => profile?.tasks || [], [profile]);
+  const taskCounts = useMemo(() => {
+    const counts = {};
+    for (const task of tasks)
+      counts[task.status] = (counts[task.status] || 0) + 1;
+    return counts;
+  }, [tasks]);
   const filteredTasks = useMemo(
     () =>
-      taskFilter
-        ? (tasks || []).filter((t) => t.status === taskFilter)
-        : tasks || [],
+      taskFilter ? tasks.filter((task) => task.status === taskFilter) : tasks,
     [tasks, taskFilter],
   );
 
-  const FILTER_OPTIONS = [
-    { value: null, label: "Tất cả", color: "#0ea5e9" },
-    { value: "COMPLETED", label: "Hoàn thành", color: "#16a34a" },
-    { value: "IN_PROGRESS", label: "Đang thực hiện", color: "#f59e0b" },
-    { value: "NOT_STARTED", label: "Chưa bắt đầu", color: "#64748b" },
-    { value: "OVERDUE", label: "Quá hạn", color: "#dc2626" },
-  ];
-
-  if (loading) return <Empty description="Đang tải hồ sơ" />;
-
+  if (loading) {
+    return (
+      <div
+        className="page employee-profile"
+        aria-label="Đang tải hồ sơ"
+        aria-busy="true"
+      >
+        <Skeleton active avatar paragraph={{ rows: 5 }} />
+      </div>
+    );
+  }
   if (loadError) {
     return (
       <Result
@@ -215,278 +271,239 @@ export default function EmployeeProfilePage() {
       />
     );
   }
-
   if (!profile) return <Empty description="Không có dữ liệu hồ sơ" />;
 
   const { user } = profile;
-
-  // Thống kê tác nghiệp từ tasks
-  const taskStats = {
-    total: tasks?.length || 0,
-    COMPLETED: tasks?.filter((t) => t.status === "COMPLETED").length || 0,
-    IN_PROGRESS: tasks?.filter((t) => t.status === "IN_PROGRESS").length || 0,
-    NOT_STARTED: tasks?.filter((t) => t.status === "NOT_STARTED").length || 0,
-    OVERDUE: tasks?.filter((t) => t.status === "OVERDUE").length || 0,
-  };
-
-  const TASK_ITEMS = [
-    {
-      label: "Tổng nhiệm vụ",
-      value: taskStats.total,
-      color: "#0ea5e9",
-      bg: "#e0f2fe",
-    },
-    {
-      label: "Hoàn thành",
-      value: taskStats.COMPLETED,
-      color: "#16a34a",
-      bg: "#dcfce7",
-    },
-    {
-      label: "Đang thực hiện",
-      value: taskStats.IN_PROGRESS,
-      color: "#f59e0b",
-      bg: "#fef9c3",
-    },
-    {
-      label: "Chưa bắt đầu",
-      value: taskStats.NOT_STARTED,
-      color: "#64748b",
-      bg: "#f1f5f9",
-    },
-    {
-      label: "Quá hạn",
-      value: taskStats.OVERDUE,
-      color: "#dc2626",
-      bg: "#fee2e2",
-    },
-  ];
-
-  return (
-    <Space direction="vertical" size={20} className="page">
-      <div className="page-intro">
+  const infoTab = (
+    <div className="employee-profile__info-grid">
+      <InfoGroup
+        title="Cá nhân"
+        icon={<UserOutlined />}
+        items={[
+          [
+            user.date_of_birth ? "Ngày sinh" : "Năm sinh",
+            user.date_of_birth
+              ? formatDate(user.date_of_birth)
+              : user.birth_year,
+          ],
+          ["Dân tộc", user.ethnicity],
+          ["Ngày vào Đảng", user.party_joined_date],
+        ]}
+      />
+      <InfoGroup
+        title="Công tác"
+        icon={<BankOutlined />}
+        items={[
+          [
+            "Vai trò",
+            organizationRoleLabel[user.organization_role] ||
+              user.organization_role,
+          ],
+          [
+            "Nhóm KPI",
+            kpiTemplateLabel[user.kpi_role_template] || user.kpi_role_template,
+          ],
+          [
+            "Lĩnh vực phụ trách",
+            (user.work_areas || []).map((area) => area.area_name).join(", ") ||
+              user.source_work_area,
+          ],
+        ]}
+      />
+      <InfoGroup
+        title="Trình độ"
+        icon={<SafetyCertificateOutlined />}
+        className="employee-profile__qualifications"
+        items={[
+          ["Giáo dục phổ thông", user.general_education],
+          ["Chuyên môn", user.professional_qualification],
+          ["Lý luận chính trị", user.political_theory],
+        ]}
+      />
+    </div>
+  );
+  const kpiTab = (
+    <section
+      className="employee-profile__panel"
+      aria-label="Kết quả KPI theo tháng"
+    >
+      <div className="employee-profile__section-heading">
         <div>
-          <Typography.Title level={3}>Hồ sơ cán bộ</Typography.Title>
-          <Typography.Text>
-            Hồ sơ công tác, tiến độ nhiệm vụ và kết quả KPI theo kỳ đánh giá
-          </Typography.Text>
+          <h2>Kết quả KPI</h2>
+          <p>Theo kỳ đánh giá hàng tháng</p>
         </div>
+        <label className="employee-profile__month-picker">
+          <span>Tháng đánh giá</span>
+          <DatePicker
+            picker="month"
+            value={selectedMonth}
+            onChange={(value) => value && setSelectedMonth(value)}
+            format="MM/YYYY"
+            allowClear={false}
+            inputReadOnly
+            aria-label="Tháng đánh giá"
+          />
+        </label>
       </div>
-
-      <Row gutter={[20, 20]}>
-        {/* Cột trái: Avatar + Thông tin chi tiết */}
-        <Col xs={24} lg={12}>
-          <Space direction="vertical" size={16} style={{ width: "100%" }}>
-            {/* Avatar card */}
-            <Card className="profile-avatar-card">
-              <div className="profile-avatar-wrap">
-                <Avatar
-                  size={96}
-                  src={user.avatar_url}
-                  icon={<UserOutlined />}
-                  style={{
-                    background: "#e0f2fe",
-                    color: "#0ea5e9",
-                    fontSize: 40,
-                  }}
-                />
-                <div className="profile-avatar-info">
-                  <div className="profile-avatar-name">{user.full_name}</div>
-                  <div className="profile-avatar-position">
-                    {user.position_title}
-                  </div>
-                  <Tag color="blue" style={{ marginTop: 6, fontSize: 13 }}>
-                    {organizationRoleLabel[user.organization_role] ||
-                      user.organization_role}
-                  </Tag>
-                </div>
-              </div>
-            </Card>
-
-            {/* Thông tin cán bộ */}
-            <Card
-              title={
-                <span style={{ fontSize: 16, fontWeight: 700 }}>
-                  Thông tin cán bộ
-                </span>
-              }
-            >
-              <div className="profile-info-list">
-                <InfoRow
-                  icon={<MailOutlined />}
-                  label="Email"
-                  value={user.email}
-                />
-                <InfoRow
-                  icon={<BankOutlined />}
-                  label="Đơn vị"
-                  value={user.department}
-                />
-                <InfoRow
-                  icon={<IdcardOutlined />}
-                  label="Chức vụ"
-                  value={user.position_title}
-                />
-                <InfoRow
-                  icon={<UserOutlined />}
-                  label="Vai trò"
-                  value={
-                    organizationRoleLabel[user.organization_role] ||
-                    user.organization_role
-                  }
-                />
-                <InfoRow
-                  icon={<UserOutlined />}
-                  label="Số điện thoại"
-                  value={user.phone_number}
-                />
-                <InfoRow
-                  icon={<UserOutlined />}
-                  label="Ngày sinh"
-                  value={formatDate(user.date_of_birth)}
-                />
-                <InfoRow
-                  icon={<UserOutlined />}
-                  label="Dân tộc"
-                  value={user.ethnicity}
-                />
-                <InfoRow
-                  icon={<SafetyCertificateOutlined />}
-                  label="Ngày vào Đảng"
-                  value={user.party_joined_date}
-                />
-                <InfoRow
-                  icon={<SafetyCertificateOutlined />}
-                  label="Giáo dục phổ thông"
-                  value={user.general_education}
-                />
-                <InfoRow
-                  icon={<SafetyCertificateOutlined />}
-                  label="Chuyên môn"
-                  value={user.professional_qualification}
-                />
-                <InfoRow
-                  icon={<SafetyCertificateOutlined />}
-                  label="Lý luận chính trị"
-                  value={user.political_theory}
-                />
-                <InfoRow
-                  icon={<SafetyCertificateOutlined />}
-                  label="Nhóm KPI"
-                  value={
-                    kpiTemplateLabel[user.kpi_role_template] ||
-                    user.kpi_role_template
-                  }
-                />
-                <InfoRow
-                  icon={<SafetyCertificateOutlined />}
-                  label="Phạm vi KPI"
-                  value={user.is_kpi_eligible ? "Đang áp dụng" : "Chưa áp dụng"}
-                />
-                <InfoRow
-                  icon={<IdcardOutlined />}
-                  label="Lĩnh vực phụ trách"
-                  value={(user.work_areas || [])
-                    .map((area) => area.area_name)
-                    .join(", ")}
-                />
-              </div>
-            </Card>
-          </Space>
-        </Col>
-
-        {/* Cột phải: Chỉ Điểm KPI */}
-        <Col xs={24} lg={12}>
-          <Card
-            title={
-              <span style={{ fontSize: 16, fontWeight: 700 }}>Điểm KPI</span>
-            }
-            extra={
-              <DatePicker
-                picker="month"
-                value={selectedMonth}
-                onChange={(val) => val && setSelectedMonth(val)}
-                format="MM/YYYY"
-                allowClear={false}
-                style={{ width: 130 }}
-              />
-            }
-            style={{ height: "100%" }}
-          >
-            <KpiScoreCard score={score} />
-          </Card>
-        </Col>
-      </Row>
-
-      {/* Thống kê tác nghiệp */}
-      <Card
-        title={
-          <span style={{ fontSize: 16, fontWeight: 700 }}>
-            Thống kê tác nghiệp
-          </span>
-        }
-      >
-        <div className="task-stats-row">
-          {TASK_ITEMS.map((item) => (
-            <div
-              key={item.label}
-              className="task-stats-item"
-              style={{ background: item.bg }}
-            >
-              <div
-                className="task-stats-item__value"
-                style={{ color: item.color }}
-              >
-                {item.value}
-              </div>
-              <div
-                className="task-stats-item__label"
-                style={{ color: item.color }}
-              >
-                {item.label}
-              </div>
-            </div>
-          ))}
+      {scoreLoading ? (
+        <div className="employee-profile__score-loading" role="status">
+          <Spin />
+          <span>Đang tải điểm KPI…</span>
         </div>
-      </Card>
-
-      {/* Bảng nhiệm vụ */}
-      <Card
-        title={
-          <span style={{ fontSize: 16, fontWeight: 700 }}>
-            Nhiệm vụ liên quan
-          </span>
-        }
-      >
-        <div className="task-filter-bar__inner" style={{ marginBottom: 14 }}>
-          {FILTER_OPTIONS.map((opt) => (
-            <Tag
-              key={opt.value ?? "all"}
-              style={{
-                borderColor: opt.color,
-                color: taskFilter === opt.value ? "#fff" : opt.color,
-                background:
-                  taskFilter === opt.value ? opt.color : `${opt.color}15`,
-                cursor: "pointer",
-                fontSize: 14,
-                padding: "4px 14px",
-                borderRadius: 20,
-                userSelect: "none",
-              }}
-              onClick={() => setTaskFilter(opt.value)}
+      ) : scoreError ? (
+        <Alert
+          type="error"
+          showIcon
+          message="Không tải được điểm KPI"
+          description="Vui lòng thử lại để xem kết quả của tháng đã chọn."
+          action={
+            <Button
+              size="small"
+              onClick={() => setScoreReload((value) => value + 1)}
             >
-              {opt.label}
-              {taskFilter === opt.value && opt.value !== null && " ✕"}
-            </Tag>
-          ))}
-          {taskFilter && (
-            <span style={{ fontSize: 13, color: "#94a3b8" }}>
-              {filteredTasks.length} / {tasks?.length || 0} nhiệm vụ
-            </span>
+              Thử lại
+            </Button>
+          }
+        />
+      ) : (
+        <KpiScoreCard score={score} month={selectedMonth} />
+      )}
+    </section>
+  );
+  const taskTab = (
+    <div className="employee-profile__tasks">
+      <div
+        className="employee-profile__task-stats"
+        aria-label="Thống kê trạng thái nhiệm vụ"
+      >
+        {[
+          { value: null, label: "Tổng nhiệm vụ", icon: FileTextOutlined },
+          ...TASK_STATES,
+        ].map(({ value, label, icon: Icon }) => (
+          <div
+            key={value || "all"}
+            className={`employee-profile__stat ${value === "OVERDUE" ? "employee-profile__stat--overdue" : ""}`}
+          >
+            <Icon />
+            <strong>{value ? taskCounts[value] || 0 : tasks.length}</strong>
+            <span>{label}</span>
+          </div>
+        ))}
+      </div>
+      <section
+        className="employee-profile__panel"
+        aria-label="Danh sách nhiệm vụ"
+      >
+        <div className="employee-profile__section-heading">
+          <div>
+            <h2>Nhiệm vụ liên quan</h2>
+            <p>Nhiệm vụ hoàn thành được tính khi đã xác minh kết quả.</p>
+          </div>
+          <span className="employee-profile__result-count" role="status">
+            {filteredTasks.length} / {tasks.length} nhiệm vụ
+          </span>
+        </div>
+        <div
+          className="employee-profile__filters"
+          role="group"
+          aria-label="Lọc trạng thái nhiệm vụ"
+        >
+          {[{ value: null, label: "Tất cả" }, ...TASK_STATES].map(
+            ({ value, label }) => (
+              <button
+                type="button"
+                key={value || "all"}
+                aria-pressed={taskFilter === value}
+                className={`employee-profile__filter ${value === "OVERDUE" ? "employee-profile__filter--overdue" : ""}`}
+                onClick={() => setTaskFilter(value)}
+              >
+                {label}
+                <span>{value ? taskCounts[value] || 0 : tasks.length}</span>
+              </button>
+            ),
           )}
         </div>
         <TaskTable data={filteredTasks} />
-      </Card>
-    </Space>
+      </section>
+    </div>
+  );
+  return (
+    <div className="page employee-profile">
+      <div className="employee-profile__intro">
+        <h1>Hồ sơ cán bộ</h1>
+        <p>Thông tin công tác, kết quả KPI và tiến độ nhiệm vụ</p>
+      </div>
+      <section
+        className="employee-profile__header profile-avatar-card"
+        aria-label="Thông tin tổng quan cán bộ"
+      >
+        <Avatar
+          size={72}
+          src={user.avatar_url}
+          icon={<UserOutlined />}
+          className="employee-profile__avatar"
+        />
+        <div className="employee-profile__identity">
+          <h2>{user.full_name}</h2>
+          <div className="employee-profile__position">
+            {user.position_title || "Chưa cập nhật chức vụ"}
+          </div>
+          <div className="employee-profile__department">
+            <BankOutlined />
+            {user.department || "Chưa cập nhật đơn vị"}
+          </div>
+          <div className="employee-profile__contacts">
+            <span>
+              <MailOutlined />
+              {user.email ? (
+                <a href={`mailto:${user.email}`}>{user.email}</a>
+              ) : (
+                "Chưa có email"
+              )}
+            </span>
+            <span>
+              <PhoneOutlined />
+              {user.phone_number ? (
+                <a href={`tel:${user.phone_number}`}>{user.phone_number}</a>
+              ) : (
+                "Chưa có số điện thoại"
+              )}
+            </span>
+          </div>
+        </div>
+        <Tag
+          className={`employee-profile__chip employee-profile__scope ${user.is_kpi_eligible ? "is-eligible" : ""}`}
+        >
+          <SafetyCertificateOutlined />
+          {user.is_kpi_eligible
+            ? "Thuộc phạm vi KPI"
+            : "Chưa thuộc phạm vi KPI"}
+        </Tag>
+      </section>
+      <Tabs
+        className="employee-profile__tabs"
+        defaultActiveKey="information"
+        items={[
+          {
+            key: "information",
+            label: "Thông tin",
+            icon: <IdcardOutlined />,
+            children: infoTab,
+          },
+          {
+            key: "kpi",
+            label: "KPI",
+            icon: <TrophyOutlined />,
+            children: kpiTab,
+          },
+          {
+            key: "tasks",
+            label: "Nhiệm vụ",
+            icon: <TeamOutlined />,
+            children: taskTab,
+          },
+        ]}
+      />
+    </div>
   );
 }

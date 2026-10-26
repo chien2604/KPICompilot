@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from schemas.evidences import EvidenceReferenceCreate, EvidenceVerificationUpdate
 from services.audit_service import record_audit_event
 from services.evidence_service import EvidenceService
+from services.task_service import sync_task_status
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/evidences", tags=["evidences"])
@@ -73,6 +74,8 @@ def upload_evidence(
         raise HTTPException(
             status_code=403, detail="Chỉ người thực hiện mới được tải lên minh chứng"
         )
+    if task.status == "VERIFIED" or assignment.status == "VERIFIED":
+        raise HTTPException(status_code=409, detail="Phân công đã xác minh nên không thể nộp thêm sản phẩm.")
 
     return evidence_to_dict(
         EvidenceService(db).upload_and_process(task_id, assignment_id, current_user.id, file)
@@ -92,6 +95,8 @@ def create_evidence_reference(
         raise HTTPException(status_code=404, detail="Không tìm thấy phân công nhiệm vụ.")
     if assignment.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Chỉ người thực hiện được nộp sản phẩm.")
+    if assignment.status == "VERIFIED" or assignment.task.status == "VERIFIED":
+        raise HTTPException(status_code=409, detail="Phân công đã xác minh nên không thể nộp thêm sản phẩm.")
     return evidence_to_dict(EvidenceService(db).create_reference(
         task_id=payload.task_id,
         assignment_id=payload.assignment_id,
@@ -175,6 +180,8 @@ def verify_evidence(
     target = db.get(User, assignment.user_id) if assignment else None
     if target is None or not can_verify_task_result(current_user, target):
         raise HTTPException(status_code=403, detail="Không có thẩm quyền xác minh sản phẩm này.")
+    if assignment.status == "VERIFIED" or assignment.task.status == "VERIFIED":
+        raise HTTPException(status_code=409, detail="Kết quả đã xác minh nên không thể thay đổi minh chứng.")
     if payload.verification_status not in {"VERIFIED", "REJECTED"}:
         raise HTTPException(status_code=400, detail="Trạng thái phải là VERIFIED hoặc REJECTED.")
     from datetime import datetime
@@ -184,6 +191,17 @@ def verify_evidence(
     item.verified_by = current_user.id
     item.verified_at = datetime.utcnow()
     item.verification_note = payload.note
+    if (payload.verification_status == "REJECTED" and item.result_type == "PRIMARY_OUTPUT"
+            and assignment.status == "SUBMITTED"):
+        remaining_outputs = any(
+            evidence.assignment_id == assignment.id and evidence.result_type == "PRIMARY_OUTPUT"
+            and evidence.verification_status in {"PENDING_REVIEW", "VERIFIED"}
+            for evidence in assignment.task.evidences
+        )
+        if not remaining_outputs:
+            assignment.status = "IN_PROGRESS"
+            assignment.submitted_at = None
+            sync_task_status(assignment.task)
     record_audit_event(
         db,
         actor_id=current_user.id,

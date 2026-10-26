@@ -1,21 +1,15 @@
-import { useState, useEffect, useRef } from "react";
-import { Button, Input } from "antd";
+import { useEffect, useRef, useState } from "react";
 import {
   CloseOutlined,
-  SendOutlined,
-  SmileOutlined,
-  UserOutlined,
-  WechatOutlined,
+  ExpandOutlined,
+  RobotOutlined,
 } from "@ant-design/icons";
-import ReactMarkdown from "react-markdown";
+import { Link, useLocation } from "react-router-dom";
 import { chatbotApi } from "../api/chatbotApi";
 import { conversationApi } from "../api/conversationApi";
 import ChatbotTaskModal from "./ChatbotTaskModal";
+import ChatBox from "./ChatBox";
 import { useAuth } from "../contexts/AuthContext";
-
-// Lấy tháng hiện tại dạng YYYY-MM
-/** Trả về tháng hiện tại theo định dạng dùng cho API. */
-const getCurrentMonth = () => new Date().toISOString().slice(0, 7);
 
 const QUICK_QUESTIONS = [
   "Tổng quan KPI tháng này?",
@@ -24,255 +18,211 @@ const QUICK_QUESTIONS = [
   "Hướng dẫn đánh giá KPI?",
 ];
 
-/** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
 export default function FloatingCopilot() {
   const { user } = useAuth();
+  const location = useLocation();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]);
-  const [value, setValue] = useState("");
   const [loading, setLoading] = useState(false);
   const [convId, setConvId] = useState(null);
   const [taskFormOpen, setTaskFormOpen] = useState(false);
-  const bottomRef = useRef(null);
-
-  // Trạng thái kéo thả.
-  const [pos, setPos] = useState({ right: 28, bottom: 28 });
-  const dragging = useRef(false);
-  const dragStart = useRef({ x: 0, y: 0, right: 0, bottom: 0 });
-  const containerRef = useRef(null);
-
-  /** Bắt đầu theo dõi thao tác kéo bằng chuột. */
-  const onMouseDown = (e) => {
-    // Chỉ drag khi click vào nút, không phải popup
-    if (e.target.closest(".floating-copilot__popup")) return;
-    dragging.current = true;
-    dragStart.current = {
-      x: e.clientX,
-      y: e.clientY,
-      right: pos.right,
-      bottom: pos.bottom,
-    };
-    e.preventDefault();
-  };
+  const [pos, setPos] = useState({ right: 24, bottom: 24 });
+  const drag = useRef(null);
+  const moved = useRef(false);
+  const sending = useRef(false);
+  const identity = useRef(0);
+  const trigger = useRef(null);
 
   useEffect(() => {
-    /** Cập nhật vị trí trong khi người dùng kéo chuột. */
-    const onMouseMove = (e) => {
-      if (!dragging.current) return;
-      const dx = dragStart.current.x - e.clientX;
-      const dy = dragStart.current.y - e.clientY;
-      const newRight = Math.max(
-        8,
-        Math.min(window.innerWidth - 68, dragStart.current.right + dx),
-      );
-      const newBottom = Math.max(
-        8,
-        Math.min(window.innerHeight - 68, dragStart.current.bottom + dy),
-      );
-      setPos({ right: newRight, bottom: newBottom });
-    };
-    /** Kết thúc thao tác kéo bằng chuột. */
-    const onMouseUp = () => {
-      dragging.current = false;
-    };
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
+    identity.current += 1;
+    setMessages([]);
+    setConvId(null);
+    setOpen(false);
+    setLoading(false);
+    setTaskFormOpen(false);
+    sending.current = false;
     return () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
+      identity.current += 1;
     };
-  }, [pos]);
+  }, [user?.user_id]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    if (!open) return;
+    const escape = (event) => {
+      if (event.key === "Escape" && !taskFormOpen) {
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [open, taskFormOpen]);
 
-  /** Gửi nội dung hội thoại và cập nhật giao diện. */
-  const send = async (suggestedQuestion) => {
-    const question = (suggestedQuestion ?? value).trim();
-    if (!question || loading) return;
-    setValue("");
-
-    setMessages((prev) => [
-      ...prev,
-      { role: "user", content: question, id: Date.now() },
-    ]);
+  const send = async (question) => {
+    if (sending.current) return false;
+    sending.current = true;
+    const version = identity.current;
     setLoading(true);
-
+    setMessages((items) => [
+      ...items,
+      { role: "user", content: question, message_id: `local-${Date.now()}` },
+    ]);
     try {
       let cid = convId;
       if (!cid) {
-        // Tạo hội thoại mới; máy chủ lấy mã người dùng từ mã truy cập.
-        const conv = await conversationApi.create({ user_id: user?.user_id });
-        cid = conv.conversation_id;
+        const conversation = await conversationApi.create({});
+        if (version !== identity.current) return;
+        cid = conversation.conversation_id;
         setConvId(cid);
       }
-      // Gửi tin nhắn; máy chủ đọc mã người dùng từ tiêu đề xác thực JWT.
-      const res = await chatbotApi.send({
+      const now = new Date();
+      const response = await chatbotApi.send({
         conversation_id: cid,
         message: question,
-        month: getCurrentMonth(),
+        month: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`,
         department_id: user?.department_id ?? null,
       });
-      if (res.action === "CREATE_TASK_FORM") setTaskFormOpen(true);
-      const detail = await conversationApi.get(res.conversation_id || cid, {
-        user_id: user?.user_id,
-      });
-      const msgs = detail.messages || [];
-      setMessages(
-        msgs.map((m, i) => ({ role: m.role, content: m.content, id: i })),
-      );
-    } catch {
-      setMessages((prev) => [
-        ...prev,
+      if (version !== identity.current) return;
+      setMessages((items) => [
+        ...items,
         {
           role: "assistant",
-          content: "Không kết nối được trợ lý. Vui lòng thử lại.",
-          id: Date.now(),
+          content: response.answer,
+          message_id: `reply-${Date.now()}`,
+          metadata_json: { sources: response.sources, action: response.action },
         },
       ]);
+      if (response.action === "CREATE_TASK_FORM") setTaskFormOpen(true);
+      // Keep the received answer visible if the separate history refresh fails.
+      try {
+        const detail = await conversationApi.get(
+          response.conversation_id || cid,
+        );
+        if (version === identity.current) setMessages(detail.messages || []);
+      } catch {
+        /* The answer above is already available. */
+      }
+      return true;
+    } catch (error) {
+      if (version !== identity.current) return;
+      setMessages((items) => [
+        ...items,
+        {
+          role: "assistant",
+          isError: true,
+          content:
+            error.response?.data?.detail ||
+            "Không kết nối được trợ lý. Bạn có thể gửi lại câu hỏi bên dưới.",
+          message_id: `error-${Date.now()}`,
+        },
+      ]);
+      return false;
     } finally {
-      setLoading(false);
+      if (version === identity.current) {
+        sending.current = false;
+        setLoading(false);
+      }
     }
   };
 
-  /** Xử lý thao tác bàn phím của người dùng. */
-  const handleKeyDown = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      send();
-    }
-  };
-
-  /** Mở hoặc đóng thành phần giao diện. */
-  const toggleOpen = () => {
-    setOpen((v) => !v);
-  };
+  if (location.pathname === "/copilot") return null;
 
   return (
     <div
-      className="floating-copilot"
-      ref={containerRef}
-      style={{ right: pos.right, bottom: pos.bottom }}
-      onMouseDown={onMouseDown}
+      className="floating-copilot assistant-floating"
+      style={{
+        right: pos.right,
+        bottom: pos.bottom,
+        "--copilot-right": `${pos.right}px`,
+        "--copilot-bottom": `${pos.bottom}px`,
+      }}
     >
-      {/* Popup chat */}
       {open && (
-        <div className="floating-copilot__popup">
-          <div className="floating-copilot__header">
-            <div className="floating-copilot__header-left">
-              <WechatOutlined style={{ fontSize: 20 }} />
-              <span>KPI Copilot</span>
-            </div>
-            <button
-              className="floating-copilot__close"
-              onClick={() => setOpen(false)}
-            >
-              <CloseOutlined />
-            </button>
-          </div>
-
-          <div className="floating-copilot__messages">
-            {messages.length === 0 && (
-              <div className="floating-copilot__empty">
-                <div className="floating-copilot__welcome-icon">
-                  <SmileOutlined />
-                </div>
-                <div className="floating-copilot__welcome-copy">
-                  <strong>Xin chào! Tôi có thể giúp gì cho bạn?</strong>
-                  <span>
-                    Chọn một câu hỏi gợi ý hoặc nhập nội dung bên dưới.
-                  </span>
-                </div>
-                <div className="floating-copilot__quick-questions">
-                  {QUICK_QUESTIONS.map((question) => (
-                    <button
-                      type="button"
-                      key={question}
-                      onClick={() => send(question)}
-                      disabled={loading}
-                    >
-                      <WechatOutlined />
-                      <span>{question}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`floating-copilot__msg floating-copilot__msg--${msg.role}`}
+        <section
+          className="assistant-floating__popup"
+          role="dialog"
+          aria-label="Trợ lý công việc"
+        >
+          <header className="assistant-floating__header">
+            <span className="assistant-floating__brand">
+              <RobotOutlined />
+              <span>
+                <strong>Trợ lý công việc</strong>
+                <small>KPI · Nhiệm vụ · Minh chứng</small>
+              </span>
+            </span>
+            <div>
+              <Link
+                to="/copilot"
+                aria-label="Mở trang trợ lý"
+                title="Mở trang trợ lý"
               >
-                <div
-                  className={`floating-copilot__avatar floating-copilot__avatar--${msg.role}`}
-                >
-                  {msg.role === "assistant" ? (
-                    <SmileOutlined />
-                  ) : (
-                    <UserOutlined />
-                  )}
-                </div>
-                <div
-                  className={`floating-copilot__bubble floating-copilot__bubble--${msg.role}`}
-                >
-                  <div
-                    className="ai-markdown-container"
-                    style={{ fontSize: 14 }}
-                  >
-                    <ReactMarkdown>{msg.content}</ReactMarkdown>
-                  </div>
-                </div>
-              </div>
-            ))}
-            {loading && (
-              <div className="floating-copilot__msg floating-copilot__msg--assistant">
-                <div className="floating-copilot__avatar floating-copilot__avatar--assistant">
-                  <SmileOutlined />
-                </div>
-                <div className="floating-copilot__bubble floating-copilot__bubble--assistant floating-copilot__bubble--typing">
-                  <span />
-                  <span />
-                  <span />
-                </div>
-              </div>
-            )}
-            <div ref={bottomRef} />
-          </div>
-
-          <div className="floating-copilot__input-wrap">
-            <Input.TextArea
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="Nhập câu hỏi..."
-              autoSize={{ minRows: 1, maxRows: 3 }}
-              disabled={loading}
-              style={{ fontSize: 14, borderRadius: 10 }}
-            />
-            <Button
-              type="primary"
-              icon={<SendOutlined />}
-              onClick={() => send()}
-              loading={loading}
-              disabled={!value.trim()}
-              style={{ borderRadius: 10, height: 36, width: 36 }}
-            />
-          </div>
-        </div>
+                <ExpandOutlined />
+              </Link>
+              <button
+                type="button"
+                aria-label="Đóng trợ lý"
+                onClick={() => {
+                  setOpen(false);
+                  trigger.current?.focus();
+                }}
+              >
+                <CloseOutlined />
+              </button>
+            </div>
+          </header>
+          <ChatBox
+            compact
+            messages={messages}
+            onSend={send}
+            loading={loading}
+            disabled={taskFormOpen}
+            suggestions={QUICK_QUESTIONS}
+            onAction={() => setTaskFormOpen(true)}
+          />
+        </section>
       )}
-
-      {/* Nút nổi */}
       <button
-        className={`floating-copilot__btn ${open ? "floating-copilot__btn--active" : ""}`}
-        onClick={toggleOpen}
-        aria-label="Mở trợ lý công việc"
+        ref={trigger}
+        type="button"
+        className={`assistant-floating__trigger ${open ? "is-open" : ""}`}
+        aria-label={open ? "Đóng trợ lý công việc" : "Mở trợ lý công việc"}
+        aria-expanded={open}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          moved.current = false;
+          drag.current = { x: event.clientX, y: event.clientY, ...pos };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          if (!drag.current) return;
+          const dx = drag.current.x - event.clientX;
+          const dy = drag.current.y - event.clientY;
+          if (Math.abs(dx) + Math.abs(dy) > 5) moved.current = true;
+          if (moved.current)
+            setPos({
+              right: Math.max(
+                8,
+                Math.min(window.innerWidth - 60, drag.current.right + dx),
+              ),
+              bottom: Math.max(
+                8,
+                Math.min(window.innerHeight - 60, drag.current.bottom + dy),
+              ),
+            });
+        }}
+        onPointerUp={() => {
+          drag.current = null;
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+        }}
+        onClick={() => {
+          if (!moved.current) setOpen((value) => !value);
+          moved.current = false;
+        }}
       >
-        {open ? (
-          <CloseOutlined style={{ fontSize: 22 }} />
-        ) : (
-          <WechatOutlined style={{ fontSize: 26 }} />
-        )}
+        {open ? <CloseOutlined /> : <RobotOutlined />}
       </button>
       <ChatbotTaskModal
         open={taskFormOpen}
@@ -280,13 +230,7 @@ export default function FloatingCopilot() {
         onClose={() => setTaskFormOpen(false)}
         onCreated={async () => {
           const detail = await conversationApi.get(convId);
-          setMessages(
-            (detail.messages || []).map((m, i) => ({
-              role: m.role,
-              content: m.content,
-              id: i,
-            })),
-          );
+          setMessages(detail.messages || []);
         }}
       />
     </div>
