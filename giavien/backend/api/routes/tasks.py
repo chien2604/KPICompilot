@@ -77,9 +77,15 @@ def list_tasks(
             extract("year", Task.created_at) == int(year),
             extract("month", Task.created_at) == int(month_value),
         )
+    # Danh sách đã giao ưu tiên lần giao mới nhất; sửa nhiệm vụ không đổi thứ tự.
+    ordering = (
+        (Task.created_at.desc().nullslast(), Task.id.desc())
+        if creator_id is not None
+        else (Task.deadline.asc().nullslast(),)
+    )
     return [
         task_to_dict(task)
-        for task in query.order_by(Task.deadline.asc().nullslast()).all()
+        for task in query.order_by(*ordering).all()
     ]
 
 

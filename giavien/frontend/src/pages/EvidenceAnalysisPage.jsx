@@ -14,6 +14,7 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   FileTextOutlined,
+  LinkOutlined,
   ReloadOutlined,
 } from "@ant-design/icons";
 import { useEffect, useRef, useState } from "react";
@@ -21,7 +22,9 @@ import { useParams, Link } from "react-router-dom";
 import { evidenceApi } from "../api/evidenceApi";
 import { apiClient } from "../api/client";
 import StatusTag from "../components/StatusTag";
+import EvidenceSourceButton from "../components/EvidenceSourceButton";
 import { formatDate, normalizePercentScore } from "../utils/formatters";
+import { getEvidenceSourceUrl } from "../utils/evidenceSources";
 import "../styles/review-workspace.css";
 
 export default function EvidenceAnalysisPage() {
@@ -87,14 +90,18 @@ export default function EvidenceAnalysisPage() {
     }
   };
 
+  const externalLink = analysis?.source_type === "EXTERNAL_LINK";
+  const sourceUrl = getEvidenceSourceUrl(analysis);
+  const linkWithoutText = externalLink && !analysis?.extracted_text;
   const hasScore =
+    !linkWithoutText &&
     analysis?.relevance_score != null &&
     analysis.relevance_score !== "" &&
     Number.isFinite(Number(analysis.relevance_score));
   const score = hasScore
     ? normalizePercentScore(analysis.relevance_score)
     : null;
-  const checklist = Array.isArray(analysis?.checklist)
+  const checklist = !linkWithoutText && Array.isArray(analysis?.checklist)
     ? analysis.checklist
     : [];
   const metCount = checklist.filter((item) => item.met === true).length;
@@ -125,6 +132,7 @@ export default function EvidenceAnalysisPage() {
           <p>Kiểm tra mức độ phù hợp, tiêu chí và nội dung cần bổ sung.</p>
         </div>
         <div className="review-header-actions">
+          <EvidenceSourceButton evidence={analysis} original />
           <Link to="/evidences">
             <Button icon={<ArrowLeftOutlined />}>Minh chứng</Button>
           </Link>
@@ -132,7 +140,7 @@ export default function EvidenceAnalysisPage() {
             type="primary"
             icon={<ReloadOutlined />}
             loading={analyzing}
-            disabled={loading || !analysis || analysis.status === "PROCESSING"}
+            disabled={loading || !analysis || analysis.status === "PROCESSING" || linkWithoutText}
             onClick={analyze}
           >
             Phân tích lại
@@ -154,7 +162,7 @@ export default function EvidenceAnalysisPage() {
       ) : (
         analysis && (
           <>
-            {analysis.status === "FAILED" && (
+            {analysis.status === "FAILED" && !linkWithoutText && (
               <Alert
                 type="error"
                 showIcon
@@ -201,14 +209,15 @@ export default function EvidenceAnalysisPage() {
                       ? "Điểm đối chiếu nội dung"
                       : "Chưa có điểm phân tích"}
                   </h2>
-                  <StatusTag status={analysis.status} />
+                  {externalLink ? <Tag color="blue">Liên kết nguồn</Tag> : <StatusTag status={analysis.status} />}
                 </div>
               </div>
               <div className="analysis-review__summary-copy">
                 <h3>Nhận xét</h3>
                 <p>
-                  {analysis.summary ||
-                    "Chưa có nhận xét. Phân tích minh chứng để xem kết quả đối chiếu với nhiệm vụ."}
+                  {linkWithoutText
+                    ? "Minh chứng được nộp bằng liên kết nguồn. Mở liên kết gốc để kiểm tra tài liệu nhân viên đã nộp."
+                    : analysis.summary || "Chưa có nhận xét. Phân tích minh chứng để xem kết quả đối chiếu với nhiệm vụ."}
                 </p>
                 <small className="review-muted">
                   Kết quả phân tích hỗ trợ tham khảo; việc xác minh minh chứng
@@ -293,14 +302,14 @@ export default function EvidenceAnalysisPage() {
                               <CheckCircleOutlined /> Điểm mạnh
                             </h3>
                             {observations(
-                              analysis.strengths,
+                              linkWithoutText ? [] : analysis.strengths,
                               "Chưa ghi nhận điểm mạnh.",
                             )}
                           </div>
                           <div>
                             <h3>Cần cải thiện</h3>
                             {observations(
-                              analysis.weaknesses,
+                              linkWithoutText ? [] : analysis.weaknesses,
                               "Chưa ghi nhận nội dung cần cải thiện.",
                             )}
                           </div>
@@ -360,19 +369,44 @@ export default function EvidenceAnalysisPage() {
                   <div className="review-section-heading">
                     <div>
                       <h2>
-                        <FileTextOutlined /> Nội dung trích xuất
+                        {externalLink ? <LinkOutlined /> : <FileTextOutlined />}{" "}
+                        {externalLink ? "Liên kết minh chứng gốc" : "Nội dung trích xuất"}
                       </h2>
-                      <p>Văn bản dùng làm căn cứ phân tích.</p>
+                      <p>{externalLink ? "Tài liệu nhân viên đã nộp để đối chiếu, xác minh." : "Văn bản dùng làm căn cứ phân tích."}</p>
                     </div>
                   </div>
+                  {!externalLink && (
+                    <div className="analysis-review__source">
+                      <h3>{analysis.file_name || "Tệp minh chứng gốc"}</h3>
+                      <EvidenceSourceButton evidence={analysis} type="primary" />
+                      <p className="review-muted">Tải tệp nhân viên đã nộp để xem đầy đủ nội dung và định dạng gốc.</p>
+                    </div>
+                  )}
+                  {externalLink && (
+                    <div className="analysis-review__source">
+                      <h3>{analysis.file_name || "Minh chứng đã nộp"}</h3>
+                      {sourceUrl ? (
+                        <>
+                          <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{sourceUrl}</a>
+                          <Button type="primary" icon={<LinkOutlined />} href={sourceUrl} target="_blank" rel="noopener noreferrer">
+                            Mở liên kết gốc
+                          </Button>
+                        </>
+                      ) : (
+                        <Alert type="warning" showIcon message="Liên kết nguồn chưa hợp lệ. Vui lòng kiểm tra lại minh chứng đã nộp." />
+                      )}
+                      <p className="review-muted">Mở liên kết để xem hoặc tải tài liệu từ trang nguồn. Nếu tài liệu giới hạn quyền truy cập, người nộp cần cấp quyền xem cho người đánh giá.</p>
+                      {linkWithoutText && <p className="review-muted">Hệ thống chưa trích xuất nội dung từ liên kết này. Để phân tích nội dung, hãy nộp tệp tài liệu tương ứng.</p>}
+                    </div>
+                  )}
                   {analysis.extracted_text ? (
                     <pre>{analysis.extracted_text}</pre>
-                  ) : (
+                  ) : !externalLink ? (
                     <Empty
                       image={Empty.PRESENTED_IMAGE_SIMPLE}
                       description="Chưa có nội dung trích xuất"
                     />
-                  )}
+                  ) : null}
                 </section>
               </aside>
             </div>

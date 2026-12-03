@@ -1,7 +1,9 @@
 import { Button, Progress, Space, Table, Tag } from "antd";
-import { CheckOutlined, CloseOutlined, EyeOutlined } from "@ant-design/icons";
+import { CheckOutlined, CloseOutlined, EyeOutlined, LinkOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import { formatDate, normalizePercentScore } from "../utils/formatters";
+import { getEvidenceSourceUrl } from "../utils/evidenceSources";
+import EvidenceSourceButton from "./EvidenceSourceButton";
 
 /** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
 export default function EvidenceTable({
@@ -29,7 +31,7 @@ export default function EvidenceTable({
       loading={loading}
       dataSource={data}
       tableLayout="fixed"
-      scroll={{ x: 920 }}
+      scroll={{ x: 1100 }}
       pagination={{ pageSize: 10, showSizeChanger: false }}
       rowClassName={() => "evidence-table-row"}
       columns={[
@@ -38,15 +40,15 @@ export default function EvidenceTable({
           dataIndex: "file_name",
           ellipsis: true,
           render: (value, row) =>
-            row.source_type === "EXTERNAL_LINK" ? (
+            getEvidenceSourceUrl(row) ? (
               <a
                 className="evidence-file-name"
-                href={row.file_path}
+                href={getEvidenceSourceUrl(row)}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 title={value}
               >
-                {value}
+                <LinkOutlined /> {value}
               </a>
             ) : (
               <span className="evidence-file-name" title={value}>
@@ -80,7 +82,10 @@ export default function EvidenceTable({
           dataIndex: "ai_relevance_score",
           width: 180,
           align: "center",
-          render: (value) => {
+          render: (value, row) => {
+            if (row.source_type === "EXTERNAL_LINK" && !row.extracted_text) {
+              return <Tag>Chưa trích xuất</Tag>;
+            }
             if (value == null) {
               return <Tag>Chưa phân tích</Tag>;
             }
@@ -113,10 +118,11 @@ export default function EvidenceTable({
         },
         {
           title: "",
-          width: 170,
+          width: 360,
           align: "center",
           render: (_, row) => (
             <Space>
+              <EvidenceSourceButton evidence={row} />
               <Link to={`/evidences/${row.id}/analysis`}>
                 <Button
                   className="evidence-analysis-button"

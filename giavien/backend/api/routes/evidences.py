@@ -1,5 +1,7 @@
 import json
+from pathlib import Path
 
+from core.config import get_settings
 from core.deps import get_current_user
 from core.organization import UBND_AUTHORITY_ROLE, UNIT_DEPUTY_ROLE, UNIT_HEAD_ROLE
 from core.permissions import (
@@ -13,6 +15,7 @@ from db.models.evidences import TaskEvidence
 from db.models.tasks import Task, TaskAssignment
 from db.models.users import User
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from schemas.evidences import EvidenceReferenceCreate, EvidenceVerificationUpdate
 from services.audit_service import record_audit_event
 from services.evidence_service import EvidenceService
@@ -230,11 +233,36 @@ def analyze_evidence(
         raise HTTPException(status_code=404, detail="Không tìm thấy minh chứng")
     check_evidence_permission(item, current_user, db)
 
+    if item.source_type == "EXTERNAL_LINK" and not item.extracted_text:
+        raise HTTPException(
+            status_code=409,
+            detail="Minh chứng dạng liên kết chưa có nội dung trích xuất. Mở liên kết gốc để xem tài liệu hoặc nộp tệp để phân tích.",
+        )
+
     try:
         item = EvidenceService(db).analyze(evidence_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return evidence_to_dict(item)
+
+
+@router.get("/{evidence_id}/download")
+def download_evidence(
+    evidence_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> FileResponse:
+    """Cho người được phép xem tải tệp minh chứng gốc."""
+    item = db.get(TaskEvidence, evidence_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Không tìm thấy minh chứng")
+    check_evidence_permission(item, current_user, db)
+    if item.source_type == "EXTERNAL_LINK":
+        raise HTTPException(status_code=400, detail="Minh chứng này được nộp bằng liên kết. Vui lòng mở liên kết gốc.")
+    path = Path(item.file_path).resolve()
+    if not path.is_relative_to(get_settings().upload_dir.resolve()) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy tệp minh chứng gốc.")
+    return FileResponse(path, filename=Path(item.file_name).name, media_type="application/octet-stream")
 
 
 @router.get("/{evidence_id}/analysis")
@@ -265,6 +293,9 @@ def get_analysis(
     return {
         "evidence_id": item.id,
         "task_id": item.task_id,
+        "file_name": item.file_name,
+        "source_type": item.source_type,
+        "source_url": item.file_path if item.source_type == "EXTERNAL_LINK" else None,
         "relevance_score": item.ai_relevance_score,
         "summary": item.ai_summary,
         "checklist": missing_data.get("checklist", []),

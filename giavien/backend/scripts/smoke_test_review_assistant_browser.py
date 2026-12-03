@@ -10,13 +10,14 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from smoke_test_internal_chat_browser import DevTools
 
@@ -125,6 +126,24 @@ def main():
             raise HTTPException(503, "Lỗi tải minh chứng thử nghiệm")
         return fixture["analysis"]
 
+    @app.get("/api/evidences/9/download")
+    def download_evidence():
+        if fixture.get("download_error"):
+            raise HTTPException(404, "Không tìm thấy tệp minh chứng gốc.")
+        return Response(b"%PDF-1.4 original evidence fixture", media_type="application/octet-stream")
+
+    @app.get("/api/evidences")
+    def evidence_list():
+        item = fixture["analysis"]
+        return [{"id": 9, "task_id": 9, "file_name": item.get("file_name"),
+                 "source_type": item.get("source_type"), "file_path": item.get("source_url"),
+                 "extracted_text": item.get("extracted_text"), "ai_relevance_score": item.get("relevance_score"),
+                 "status": "UPLOADED", "verification_status": "PENDING_REVIEW"}]
+
+    @app.get("/api/tasks")
+    def task_list():
+        return []
+
     @app.post("/api/evidences/9/analyze")
     def analyze():
         if fixture["analyze_error"]:
@@ -230,6 +249,68 @@ def main():
 
             def no_overflow():
                 assert evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), evaluate("({width:innerWidth,scroll:document.documentElement.scrollWidth})")
+
+            if "--external-link" in sys.argv:
+                original_url = "https://example.test/documents/report.pdf?download=1"
+                fixture["analysis"] = {
+                    **deepcopy(analysis), "source_type": "EXTERNAL_LINK",
+                    "source_url": original_url, "file_name": "Báo cáo nhân viên",
+                    "extracted_text": None, "relevance_score": 0, "status": "FAILED",
+                    "summary": "STALE_FORMAT_ERROR",
+                }
+                size(1440)
+                navigate("/evidences/9/analysis", "document.querySelector('.analysis-review__source')")
+                assert evaluate("document.querySelector('.analysis-review__source a').href") == original_url
+                assert evaluate("[...document.querySelectorAll('.page a.ant-btn')].filter(e=>e.href===" + json.dumps(original_url) + " && e.target==='_blank').length") == 2
+                assert evaluate("[...document.querySelectorAll('.page button')].find(e=>e.textContent.includes('Phân tích lại')).disabled")
+                assert "STALE_FORMAT_ERROR" not in evaluate("document.querySelector('.page').textContent")
+                assert evaluate("!!document.querySelector('.review-score-placeholder') && !document.querySelector('.page .ant-alert-error')")
+                screenshot("evidence-link-desktop")
+                for width in (768, 390, 320):
+                    size(width)
+                    no_overflow()
+                    if width == 390:
+                        screenshot("evidence-link-mobile")
+                fixture["analysis"]["source_url"] = "javascript:alert(1)"
+                navigate("/evidences/9/analysis", "document.querySelector('.analysis-review__source .ant-alert-warning')")
+                assert not evaluate("document.querySelector('.analysis-review__source a')")
+                fixture["analysis"]["source_url"] = original_url
+                size(1440)
+                navigate("/evidences", "document.querySelector('.evidence-file-name')")
+                assert evaluate("[...document.querySelectorAll('.ant-table a.ant-btn')].some(e=>e.href===" + json.dumps(original_url) + " && e.target==='_blank' && e.textContent.includes('Mở liên kết'))")
+                assert "Chưa trích xuất" in evaluate("document.querySelector('.ant-table').textContent")
+                assert not evaluate("document.querySelector('.ant-table .evidence-score')")
+                no_overflow()
+                screenshot("evidence-link-list")
+                fixture["analysis"] = deepcopy(analysis)
+                fixture["analysis"].update(source_type="FILE_UPLOAD", file_name="fixture-evidence.pdf")
+                navigate("/evidences/9/analysis", "document.querySelector('.analysis-review__checklist')")
+                assert evaluate("document.querySelector('.analysis-review__source').textContent.includes('Tải tệp gốc')")
+                assert evaluate("!!document.querySelector('.analysis-review__document pre')")
+                assert "82" in evaluate("document.querySelector('.analysis-review__score').textContent")
+                downloads = Path(browser_profile) / "downloads"
+                downloads.mkdir()
+                tools.call("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": str(downloads)})
+                click("Tải tệp gốc", ".analysis-review__source button")
+                deadline = time.monotonic() + 10
+                downloaded = downloads / "fixture-evidence.pdf"
+                while not downloaded.is_file() and time.monotonic() < deadline:
+                    time.sleep(.1)
+                assert downloaded.read_bytes() == b"%PDF-1.4 original evidence fixture"
+                screenshot("evidence-file-desktop")
+                fixture["download_error"] = True
+                click("Tải tệp gốc", ".analysis-review__source button")
+                wait("document.querySelector('.ant-message-error')")
+                fixture["download_error"] = False
+                for width in (768, 390, 320):
+                    size(width)
+                    no_overflow()
+                size(1440)
+                navigate("/evidences", "document.querySelector('.evidence-file-name')")
+                assert evaluate("document.querySelector('.ant-table').textContent.includes('Tải tệp gốc')")
+                assert not tools.errors, tools.errors
+                print("Evidence: original links and file downloads in list/analysis, original bytes downloaded, download error shown, stale link AI result hidden, unsafe URL blocked, file analysis preserved; widths 1440/768/390/320: PASS", flush=True)
+                return
 
             size(1440)
             navigate("/evidences/9/analysis", "document.querySelector('.analysis-review__checklist')")
