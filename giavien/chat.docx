@@ -1,0 +1,252 @@
+TÀI LIỆU ĐẶC TẢ TRIỂN KHAI
+CHAT NỘI BỘ REALTIME
+THEO PHÒNG BAN
+MỤC TIÊU  Chỉ người thuộc cùng phòng ban được trao đổi trực tiếp hoặc trong phòng chat chung; tin nhắn đồng bộ tức thời, có “đang nhập…”, trạng thái kết nối và đồng bộ lại sau mất mạng.
+
+Quyết định thiết kế đề xuất
+Hạng mục	Phương án MVP đề xuất
+Phạm vi	Chat nhóm chung của mỗi phòng ban + nhắn tin 1–1 giữa hai người cùng phòng ban.
+Phân quyền	Dựa trên phòng ban thực tế tại backend; tuyệt đối chặn gửi/đọc/WS ngoài phòng ban.
+Realtime	FastAPI WebSocket + React/Vite; PostgreSQL lưu bền vững.
+Typing indicator	Sự kiện WebSocket tạm thời, không lưu database.
+Hạ tầng	Tận dụng backend, frontend, PostgreSQL, Nginx đang có; không bắt buộc Redis.
+Tách biệt	Chat nhân sự là module riêng, không dùng chung API/history của AI Copilot.
+
+Ghi chú phạm vi: Tài liệu đề xuất hỗ trợ cả chat nhóm phòng ban và chat 1–1. Nếu chỉ cần chat nhóm, có thể vô hiệu hóa loại DIRECT mà không ảnh hưởng các thành phần còn lại.
+1. Mục tiêu, phạm vi và nguyên tắc
+1.1. Yêu cầu bắt buộc
+1. Mọi tài khoản đang hoạt động và đã được xác thực chỉ nhìn thấy phòng chat của phòng ban mình; chỉ có thể tìm và nhắn tin cho đồng nghiệp cùng phòng ban.
+2. Tin nhắn mới xuất hiện gần như tức thời ở các tab/máy nhận, không cần tải lại trang.
+3. Khi người khác bắt đầu gõ, giao diện hiện “<Tên> đang nhập…” giống các ứng dụng chat quen thuộc; khi họ dừng gõ, gửi tin, thoát trang hoặc mất kết nối thì tự ẩn.
+4. Chat dùng được khi mạng chập chờn: có gửi lại an toàn, hiển thị trạng thái gửi và tự đồng bộ nội dung bị lỡ sau reconnect.
+5. Không phá vỡ các module KPI, Task, Evidence và AI Copilot đang chạy.
+1.2. Ngoài phạm vi MVP
+•	Không chat liên phòng ban, không tạo nhóm liên phòng, không mời người ngoài đơn vị.
+•	Không gọi video/voice, sticker, reaction, thu hồi/sửa tin nhắn, chia sẻ tệp, tìm kiếm toàn văn nâng cao hoặc mã hóa đầu cuối trong MVP.
+•	Không cho System Admin mặc nhiên đọc hoặc gửi tin với tư cách nhân sự phòng ban; quyền kỹ thuật không đồng nghĩa quyền nghiệp vụ.
+•	Không đưa nội dung chat nhân sự sang dịch vụ AI ngoài hệ thống khi chưa có quy định và phê duyệt riêng.
+1.3. Khái niệm
+Thuật ngữ	Ý nghĩa
+DEPARTMENT_ROOM	Một phòng chat chung, gắn cố định với một department_id.
+DIRECT	Một hội thoại riêng của đúng hai nhân sự cùng department_id.
+Membership	Quyền tham gia phụ thuộc department_id hiện hành và trạng thái tài khoản.
+Typing	Trạng thái tạm thời cho biết đang soạn tin, không có nội dung bản nháp.
+ACK	Thông báo server đã lưu tin vào PostgreSQL; khác với “đã đọc”.
+
+2. Quy tắc phân quyền theo phòng ban
+2.1. Quy tắc bảo mật cốt lõi
+KHÔNG TIN DỮ LIỆU TỪ TRÌNH DUYỆT  Không dùng user_id/department_id do client gửi (kể cả localStorage hoặc DemoUserSelector) làm bằng chứng được phép chat. Server phải xác thực phiên đăng nhập và truy vấn phòng ban thực tế trong PostgreSQL.
+
+1. Chỉ USER đang hoạt động (is_active=true) và có department_id hợp lệ mới được chat. Tài khoản chưa gắn phòng ban: hiển thị “Chưa được phân vào phòng ban”, không tự gán phòng mặc định.
+2. Với DEPARTMENT_ROOM: người đọc/gửi phải thuộc department_id của room tại thời điểm yêu cầu.
+3. Với DIRECT: người gửi và người nhận phải cùng department_id và đang hoạt động; tạo phòng direct là thao tác có kiểm tra quyền trên server.
+4. Giao diện chỉ hiển thị đồng nghiệp cùng phòng ban; song kiểm tra quyết định phải nằm ở REST API và WebSocket, không chỉ lọc FE.
+5. Trường hợp điều chuyển công tác: mất quyền xem/gửi trong phòng cũ ngay khi quyền thay đổi; dữ liệu lịch sử được giữ theo chính sách nhưng không cấp quyền xem tự động. Phòng mới được cấp quyền truy cập phòng mới.
+6. Không mặc định quyền đọc cho Chủ tịch, Trưởng phòng đơn vị khác, lãnh đạo cấp trên hoặc System Admin nếu không phải thành viên hợp lệ. Mọi cơ chế giám sát/xuất dữ liệu phải được thiết kế, phê duyệt riêng.
+7. Kiểm tra quyền ở mỗi REST request, lúc WebSocket kết nối và trước mỗi hành động join/send/read; cơ chế revoke hoặc heartbeat xử lý kết nối đã mở khi thay đổi phòng ban.
+2.2. Ma trận phân quyền
+Chủ thể	Chat nhóm phòng mình	DM cùng phòng	Chat phòng khác	Đọc lịch sử phòng cũ
+Chuyên viên / Trưởng / Phó có department_id	Có	Có	Không	Không mặc định
+Lãnh đạo UBND không gắn phòng	Không mặc định	Không mặc định	Không	Không
+SYSTEM_ADMIN	Không mặc định	Không mặc định	Không	Không qua giao diện
+Tài khoản khóa / inactive	Không	Không	Không	Không
+
+Quyền chat là quyền theo thành viên phòng ban, độc lập với quyền giao việc hoặc xác nhận KPI. Nếu lãnh đạo cần kênh chat riêng hoặc quyền tham gia phòng, phải bổ sung phạm vi nghiệp vụ và phê duyệt rõ trước khi triển khai.
+3. Trải nghiệm giao diện (React + Ant Design)
+3.1. Màn hình và thành phần
+Khu vực	Hành vi
+Sidebar / menu	Mục “Chat nội bộ”; badge số hội thoại có tin chưa đọc.
+Cột hội thoại	“Phòng ban của tôi” ở đầu; phía dưới là chat 1–1 trong phòng, tên, avatar, preview tin cuối, giờ, unread badge.
+Khung nhắn tin	Header tên phòng/đối tượng; danh sách tin theo thời gian; phân biệt tin của tôi và người khác; ngày/giờ.
+Ô soạn	Enter gửi; Shift+Enter xuống dòng; nút Gửi; disabled khi mất kết nối/đang gửi tùy trạng thái.
+Đang nhập…	Một người: “Nguyễn A đang nhập…”; nhiều người: “Nguyễn A và 2 người khác đang nhập…”.
+Trạng thái gửi	Đang gửi → Đã gửi (ACK) → Lỗi (thử lại). Không hiển thị “Đã đọc” nếu chưa triển khai receipt.
+Responsive	Desktop: sidebar + khung chat; mobile: danh sách hội thoại và màn hình chat tách trang.
+
+3.2. Luật UX chi tiết
+•	Tin mới chỉ auto-scroll xuống cuối khi người dùng đang ở gần cuối; nếu đang đọc tin cũ, hiện nút “Có tin nhắn mới”.
+•	Skeleton/loading rõ ràng, thông báo mất kết nối ngắn gọn; khôi phục không xóa nội dung đang gõ.
+•	Không lặp tin khi gửi chậm hoặc reconnect nhờ client_message_id; tin hiển thị theo thứ tự ổn định của server.
+•	Có trạng thái empty: “Phòng ban chưa có tin nhắn nào”; không tự phát tin chào mừng giả.
+•	Không lộ sự hiện diện hoặc danh bạ phòng ban khác qua gợi ý tìm người, số lượng phòng, tìm kiếm, toast hay thông báo lỗi.
+•	Ô typing indicator không lưu nội dung nhập; không nên hiển thị người dùng đang online nếu không có thiết kế presence riêng.
+4. Kiến trúc tích hợp hệ thống hiện có
+4.1. Sơ đồ luồng
+Browser React + Vite / Ant Design
+  | REST: danh sách hội thoại, phân trang lịch sử, unread
+  | WebSocket: tin mới, typing, trạng thái kết nối
+  v
+Nginx :80 / :443 (Upgrade WebSocket; wss:// trên HTTPS)
+  |
+  v
+FastAPI: Internal Chat Router + ChatService + WS Manager
+  |                       |
+  v                       v
+PostgreSQL             Bộ nhớ tiến trình
+(messages, rooms,        (connections / typing TTL)
+ read watermarks)
+Không dùng Redis ở MVP nếu backend chạy 1 worker/1 replica. Nếu triển khai từ 2 worker/replica trở lên, bộ quản lý kết nối in-memory không thể phát tin giữa các worker: phải bổ sung cơ chế broker/pub-sub phù hợp trước khi scale.
+4.2. Tổ chức module đề xuất
+backend/
+  api/routes/internal_chat.py
+  schemas/internal_chat.py
+  db/models/internal_chat.py
+  services/internal_chat_service.py
+  realtime/connection_manager.py
+  core/permissions.py         (bổ sung can_chat_* tách biệt)
+  tests/test_internal_chat_permissions.py
+  tests/test_internal_chat_websocket.py
+frontend/src/
+  pages/InternalChatPage.jsx
+  components/internalChat/ChatSidebar.jsx
+  components/internalChat/ChatWindow.jsx
+  components/internalChat/MessageComposer.jsx
+  components/internalChat/TypingIndicator.jsx
+  hooks/useInternalChat.js
+  api/internalChatApi.js
+Không dùng lại `ChatBox.jsx`, API `/api/chatbot` hoặc `FloatingCopilot.jsx` cho chat con người; các thành phần này phục vụ AI Copilot và có vòng đời, bảo mật, nội dung khác.
+5. Thiết kế PostgreSQL và ràng buộc
+5.1. Các bảng
+Bảng	Trường trọng tâm	Ràng buộc
+chat_conversations	id, type, department_id, created_at, last_message_at	type ∈ {DEPARTMENT_ROOM,DIRECT}; unique room theo department
+chat_direct_participants	conversation_id, user_id	Chỉ đúng 2 người/DM; cùng department; kiểm tra trong service transaction
+chat_messages	id, conversation_id, sender_id, client_message_id, body, created_at	UNIQUE(sender_id,client_message_id); body không rỗng, giới hạn độ dài
+chat_user_states	user_id, conversation_id, last_read_message_id, last_read_at	UNIQUE(user_id,conversation_id), cập nhật watermark server-side
+chat_audit_events (tùy chọn)	actor_id, action, conversation_id, occurred_at, metadata	Ghi thao tác bảo mật/quản trị; tránh log raw message
+
+5.2. Chỉ mục và cơ chế dữ liệu
+•	Index `(conversation_id, id DESC)` để phân trang lịch sử bằng cursor; index `(department_id, type)` cho danh sách phòng; index theo `last_message_at` khi cần.
+•	Sắp xếp tin theo `(created_at, id)` hoặc đơn giản `id` tăng dần làm cursor, luôn dùng khóa ổn định phía server; không tin thời gian thiết bị người dùng.
+•	Chỉ lưu tin khi đã vượt qua xác thực và ACL; DB transaction commit thành công trước khi trả ACK và broadcast.
+•	Giới hạn tin nhắn MVP gợi ý 2.000 ký tự, giới hạn kích thước frame WebSocket và rate limit send; dùng text thuần khi hiển thị (React escape), không render HTML không tin cậy.
+•	Thời gian lưu UTC trong DB, FE hiển thị múi giờ Việt Nam (Asia/Ho_Chi_Minh).
+•	Không xóa/ghi đè tin khi đổi phòng ban; chính sách lưu trữ, xóa và truy cập hậu kiểm do đơn vị quyết định trước vận hành thực tế.
+6. Hợp đồng REST API và WebSocket
+6.1. REST API
+Method / route	Mô tả / Quyền
+GET /api/internal-chat/conversations	Liệt kê các cuộc trò chuyện của phòng hiện tại (đã ACL); unread count.
+GET /api/internal-chat/colleagues	Danh bạ nhân sự cùng phòng; không trả về nhân sự khác phòng.
+POST /api/internal-chat/direct	Tạo hoặc lấy DIRECT theo target_user_id; server xác nhận hai bên cùng phòng.
+GET /api/internal-chat/conversations/{id}/messages?before_id=&limit=30	Phân trang lịch sử; 403/404 khi không thuộc phòng.
+POST /api/internal-chat/conversations/{id}/read	Cập nhật last_read_message_id thuộc conversation hợp lệ.
+
+6.2. WebSocket
+Endpoint đề xuất: GET /ws/internal-chat  (ws:// trên HTTP, wss:// trên HTTPS)
+Server lấy user từ phiên/token xác thực hiện hành; không tin `?user_id=`. Sau khi kết nối, client gửi `subscribe` cho conversation đã được server kiểm tra. Mọi sự kiện có `type`, `conversation_id` và `request_id` khi cần phản hồi.
+Event từ client
+{"type":"subscribe","conversation_id":41}
+{"type":"message.send","conversation_id":41,
+ "client_message_id":"<uuid-v4>","body":"Chào anh/chị"}
+{"type":"typing.start","conversation_id":41}
+{"type":"typing.stop","conversation_id":41}
+{"type":"heartbeat"}
+Event từ server
+{"type":"message.ack","client_message_id":"<uuid-v4>",
+ "message":{"id":1051,"conversation_id":41,"sender_id":7,
+            "body":"Chào anh/chị","created_at":"2026-10-21T06:30:01Z"}}
+{"type":"message.new","message":{"id":1051,"conversation_id":41,
+ "sender_id":7,"body":"Chào anh/chị","created_at":"2026-10-21T06:30:01Z"}}
+{"type":"typing","conversation_id":41,"user_id":7,
+ "display_name":"Nguyễn A","is_typing":true,"expires_in_ms":5000}
+{"type":"access.revoked","conversation_id":41}
+{"type":"error","code":"FORBIDDEN","message":"Không có quyền truy cập"}
+Các mẫu JSON là đề xuất hợp đồng API cho triển khai, không phải endpoint đã tồn tại trong code. FE/BE phải dùng cùng schema, có test contract.
+7. Cơ chế “đang nhập…” giống Messenger/Zalo
+7.1. Logic FE và BE
+1. Client phát `typing.start` sau khi người dùng bắt đầu nhập (có thể debounce 250–400 ms để tránh spam). Một lần start có thể được làm mới tối đa mỗi ~2 giây khi tiếp tục gõ.
+2. Nếu không gõ trong 2,5–3 giây, nhấn Gửi, xóa hết nội dung, đổi phòng chat hoặc đóng khung chat: phát `typing.stop`.
+3. Server chỉ gửi trạng thái typing đến những thành viên còn quyền trong chính conversation, loại trừ người phát sự kiện.
+4. Server giữ typing tạm trong RAM theo `(conversation_id,user_id)` và tự hết hạn sau 5 giây để tránh “đang nhập…” bị treo khi mất mạng.
+5. UI tự ẩn khi nhận stop, hết TTL hoặc đóng cuộc trò chuyện. Nếu nhiều người đang gõ, gộp tên ngắn; tuyệt đối không gửi nội dung bản nháp.
+7.2. Kịch bản ví dụ
+Thời điểm	Người A	Người B
+T+0 ms	Bắt đầu gõ trong phòng chung	Chưa hiển thị
+T+250–400 ms	Client gửi typing.start	Hiện “A đang nhập…” sau khi nhận event
+T+2,5–3 s không gõ	Client gửi typing.stop	Ẩn indicator
+A gửi tin	stop + message.send	Ẩn indicator, hiển thị tin ngay sau event
+A mất mạng	Không gửi stop được	Tự ẩn sau TTL khoảng 5 s
+
+KHÔNG TÍNH THỜI GIAN THỰC BẰNG POLLING  Typing và tin nhắn mới được đẩy qua WebSocket. Không gọi API mỗi giây để kiểm tra đang nhập; polling liên tục vừa tốn tài nguyên vừa làm UX giật.
+
+8. Realtime ổn định và trải nghiệm mạng yếu
+8.1. Luồng gửi an toàn
+Client tạo client_message_id (UUID)
+  -> hiển thị tin trạng thái PENDING (optimistic UI)
+  -> WebSocket message.send
+  -> FastAPI xác thực + kiểm tra cùng phòng + validate body
+  -> INSERT chat_messages, COMMIT PostgreSQL
+  -> message.ack cho sender; message.new cho subscribers
+  -> FE đồng bộ trạng thái SENT và loại duplicate theo ID
+8.2. Reconnect / offline
+•	Tự reconnect bằng exponential backoff + jitter (ví dụ 1, 2, 4, 8 giây, tối đa 20–30 giây); hủy reconnect khi user logout.
+•	Sau reconnect, subscribe lại các conversation hợp lệ và gọi REST lấy tin mới hơn `last_seen_message_id`; không giả định WS chuyển được những tin đã lỡ lúc offline.
+•	Nếu người gửi không nhận ACK vì mạng rớt, retry với cùng `client_message_id` để backend trả lại tin đã lưu thay vì tạo tin trùng.
+•	Phân trang lịch sử từ mới về cũ, 30 tin/lần; không tải toàn bộ lịch sử khi mở chat.
+•	Nếu một browser có nhiều tab, cả hai nhận broadcast nhưng FE dedupe theo `message.id`.
+•	Heartbeat/ping phát hiện socket chết; chỉ coi “đã gửi” khi server lưu DB thành công.
+8.3. Mốc hiệu năng kiểm thử đề xuất
+Hạng mục	Mục tiêu kiểm thử nội bộ (không phải SLA được bảo đảm)
+Tin nhắn realtime	p95 từ thao tác gửi đến hiển thị ở máy nhận ≤ 1 giây trong mạng LAN/Wi-Fi ổn định.
+Typing indicator	p95 xuất hiện ở máy nhận ≤ 500 ms trong cùng điều kiện.
+Đồng bộ sau reconnect	Lịch sử bị lỡ xuất hiện trong vòng 3 giây sau khi kết nối ổn định trở lại.
+Tải thử	Ít nhất 30–50 tài khoản giả lập trong 2–5 phòng, không rò rỉ giữa phòng.
+Không nhân đôi	100% kịch bản retry client_message_id không tạo duplicate DB.
+
+9. Nginx / Docker / vận hành
+9.1. Reverse proxy phải hỗ trợ WebSocket
+# Minh họa, điều chỉnh theo cấu hình Nginx đang dùng
+location /ws/internal-chat {
+    proxy_pass http://backend:8017;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 3600s;
+}
+Cấu hình trên chỉ là ví dụ cho một location; không tự chèn nguyên xi nếu Nginx đang có quy tắc WebSocket/proxy chung. Với HTTPS công khai dùng `wss://`; không hard-code IP/port private trong bundle FE.
+9.2. Ràng buộc deploy
+•	Để dùng connection manager trong RAM, deploy backend với một ASGI worker và một replica; kiểm tra lại Docker CMD/entrypoint hiện tại.
+•	WebSocket upgrade phải đi qua Nginx :80/:443; backend 8017 và frontend 80 vẫn là cổng nội bộ Docker như deployment hiện có.
+•	Giữ module chat riêng, không ảnh hưởng stream của chatbot AI; quan sát access log, số WS active, reconnect, lỗi 403/1008 và độ trễ ACK.
+•	Không log token hoặc toàn bộ nội dung tin nhắn; hạn chế truy cập log, DB dump và sao lưu theo quy định vận hành.
+10. Danh sách tình huống phải kiểm thử
+Mã	Tình huống	Kết quả bắt buộc
+ACL-01	A và B cùng phòng	Đọc/gửi tin và typing thành công
+ACL-02	A phòng 1 gọi direct B phòng 2	REST từ chối, không lộ dữ liệu B
+ACL-03	A sửa conversation_id sang phòng khác	REST/WS từ chối; không trả tin nhắn
+ACL-04	Client giả mạo sender_id/department_id	Server bỏ qua giá trị giả mạo; dùng identity thật
+ACL-05	Admin kỹ thuật không thuộc phòng	Không xem/gửi chat qua chức năng nghiệp vụ
+ACL-06	Tài khoản bị khóa hoặc chuyển phòng khi WS còn mở	Bị revoke, không nhận/gửi tin mới của phòng cũ
+RT-01	B đang mở conversation	Nhận tin mới tức thời, không refresh
+RT-02	A gõ rồi dừng / gửi / đóng tab	Indicator xuất hiện rồi biến mất đúng
+RT-03	A mất mạng giữa lúc typing	Indicator tự biến mất theo TTL
+RT-04	Mất kết nối giữa lúc gửi; client retry	DB đúng một tin cho cùng client_message_id
+RT-05	B reconnect sau khi offline	Lấy đủ tin bị lỡ theo cursor
+RT-06	A mở hai tab cùng conversation	Không hiển thị trùng tin
+UX-01	B đang xem tin cũ	Không bị giật scroll; có thông báo tin mới
+SEC-01	Payload HTML/script quá dài / sai schema	Render an toàn; backend từ chối/rate-limit theo quy định
+
+11. Kế hoạch triển khai đề xuất
+Giai đoạn	Đầu ra / điều kiện hoàn tất
+Sprint A – ACL + DB	Migration add-only; models/index; các hàm `can_chat_*`; REST conversations/colleagues/direct/history; unit test cross-department.
+Sprint B – realtime	FastAPI WebSocket, manager, ACK, broadcast, Nginx Upgrade; test 2 browser, multiple connections và reconnect.
+Sprint C – UI + typing	Chat page/sidebar/composer; typing start/stop/TTL; optimistic UI; unread/watermark; mobile responsive.
+Sprint D – hardening	Thay đổi phòng ban, deactivate, rate limit, test load, audit, hướng dẫn chạy Docker/dev, smoke test không regression AI Copilot.
+
+12. Điều kiện nghiệm thu (Definition of Done)
+1. Có một phòng chat chung của mỗi phòng ban; tạo DM chỉ giữa hai người cùng phòng ban.
+2. Hai trình duyệt khác nhau trao đổi tin trong thời gian thực; có “đang nhập…” và tự ẩn đúng mọi trường hợp.
+3. Không tồn tại đường REST/WebSocket nào cho phép đọc/gửi tin khác phòng bằng cách đoán ID hoặc sửa request.
+4. Tin không bị mất sau F5/restart backend; reconnect lấy đủ tin; retry không tạo bản sao.
+5. System Admin và người không thuộc phòng không có quyền truy cập chat qua API nghiệp vụ.
+6. Frontend không ảnh hưởng trang KPI/Task/Evidence/AI Copilot; backend test, FE test và smoke test pass.
+7. Tài liệu README và cấu hình Nginx/Docker cập nhật; không hard-code secret.
+13. Những điểm cần xác nhận trước khi đưa production
+•	Có triển khai cả chat nhóm theo phòng và chat 1–1 không? Tài liệu mặc định có cả hai.
+•	Chủ tịch/PCT UBND, nhân sự kiêm nhiệm, người thuộc nhiều phòng hoặc chưa có department_id có được tham gia kênh nào không? MVP hiện mặc định không cấp quyền ngoài một phòng chính.
+•	Cơ chế xác thực backend hiện tại là cookie session, token hay demo user selector? Quyền hạn chỉ thực sự an toàn khi backend xác thực danh tính độc lập với dữ liệu client tự khai.
+•	Có yêu cầu quản trị lưu trữ/xuất lịch sử phục vụ thanh tra/kiểm tra không? Nếu có, phải định nghĩa quy trình và thẩm quyền riêng trước khi vận hành.
+•	Cơ chế lưu giữ tin nhắn trong bao lâu, có cần mã hóa dữ liệu lưu trữ, phân loại bí mật nhà nước hay quy định hồ sơ nội bộ riêng không? Không đưa nội dung nhạy cảm lên module chat khi chưa được chấp thuận và đánh giá an toàn thông tin.
+•	Có dự kiến chạy nhiều backend worker/replica không? Nếu có, cần thiết kế pub/sub thay vì chỉ in-memory.
+Tài liệu mô tả phương án thiết kế kỹ thuật đề xuất dựa trên thông tin về hệ thống đã trao đổi; không khẳng định các route, bảng hoặc cơ chế xác thực đề xuất đã tồn tại trong repository hiện hành. Trước khi sửa code cần kiểm tra lại migration, login/auth, Nginx và quyền theo dữ liệu thực.

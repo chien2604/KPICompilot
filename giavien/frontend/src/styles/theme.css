@@ -2,6 +2,38 @@
   box-sizing: border-box;
 }
 
+:root {
+  --layout-motion-duration: 260ms;
+  --layout-motion-easing: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+/* The signed-in layout scrolls in .app-content. Reserve space there rather
+   than allocating a second scrollbar gutter on the document as well. */
+html:has(.app-shell) {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+@supports not (scrollbar-gutter: stable) {
+  html {
+    overflow-y: scroll;
+  }
+
+  .app-main > .app-content {
+    overflow-y: scroll !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --layout-motion-duration: 0ms;
+  }
+}
+
 body {
   margin: 0;
   background: #f3f6f9;
@@ -372,15 +404,25 @@ h3.ant-typography {
 .donut-chart-wrap {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 16px;
   width: 100%;
+  min-width: 0;
+}
+
+.stable-chart-container {
+  width: 100%;
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
 }
 
 .donut-chart-main {
   position: relative;
-  flex-shrink: 0;
+  flex: 0 1 220px;
   width: 220px;
+  min-width: 130px;
   height: 220px;
+  overflow: hidden;
 }
 
 .donut-chart-center {
@@ -411,6 +453,7 @@ h3.ant-typography {
   flex-direction: column;
   gap: 10px;
   flex: 1;
+  min-width: 130px;
 }
 
 .donut-chart-legend__item {
@@ -3284,7 +3327,6 @@ h3.ant-typography {
   position: sticky !important;
   top: 0 !important;
   height: 100vh !important;
-  flex: 0 0 auto !important;
   overflow: hidden !important;
   background: linear-gradient(180deg, #071d34 0%, #0d2d4d 100%) !important;
 }
@@ -5809,6 +5851,7 @@ body .page .ant-card-small .ant-card-body {
 .dashboard-equal-row > .ant-col,
 .heatmap-summary-row > .ant-col {
   display: flex;
+  min-width: 0;
 }
 
 .dashboard-equal-row > .ant-col > .ant-card,
@@ -5817,6 +5860,7 @@ body .page .ant-card-small .ant-card-body {
   width: 100%;
   height: 100%;
   flex-direction: column;
+  min-width: 0;
 }
 
 .dashboard-equal-row > .ant-col > .ant-card > .ant-card-body,
@@ -5826,6 +5870,7 @@ body .page .ant-card-small .ant-card-body {
 
 .dashboard-chart-card > .ant-card-body {
   display: flex;
+  min-width: 0;
   min-height: 256px;
   align-items: center;
   justify-content: center;
@@ -6249,10 +6294,6 @@ body .page .ant-card-small .ant-card-body {
   .page h3,
   h3.ant-typography {
     font-size: 23px !important;
-  }
-
-  .app-sidebar {
-    display: none !important;
   }
 
   .app-shell > .ant-layout {
@@ -6807,9 +6848,9 @@ body .page .evidence-analysis-card {
   overflow: hidden;
   transform: translateX(0);
   transition:
-    max-width 220ms ease,
+    max-width var(--layout-motion-duration) var(--layout-motion-easing),
     opacity 150ms ease,
-    transform 220ms ease;
+    transform var(--layout-motion-duration) var(--layout-motion-easing);
   white-space: nowrap;
 }
 
@@ -6853,17 +6894,22 @@ body .page .evidence-analysis-card {
   }
 
   .app-shell > .app-sidebar {
-    transition:
-      width 260ms cubic-bezier(0.4, 0, 0.2, 1),
-      min-width 260ms cubic-bezier(0.4, 0, 0.2, 1),
-      max-width 260ms cubic-bezier(0.4, 0, 0.2, 1),
-      flex-basis 260ms cubic-bezier(0.4, 0, 0.2, 1) !important;
+    /* Ant sets width/min/max/flex-basis inline. Animate only flex-basis, so
+       the sidebar and the remaining main space share one layout clock. */
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    transition: flex-basis var(--layout-motion-duration)
+      var(--layout-motion-easing) !important;
   }
 
   .app-shell > .app-main {
     width: auto !important;
     min-width: 0 !important;
     flex: 1 1 auto !important;
+    /* Flex follows the sidebar every frame; a second width/margin transition
+       here would lag behind it, especially when a toggle is interrupted. */
+    transition: none !important;
   }
 }
 

@@ -222,7 +222,9 @@ export default function TasksPage() {
     const values = await form.validateFields();
     const payload = {
       ...values,
-      deadline: values.deadline ? values.deadline.format("YYYY-MM-DD") : null,
+      deadline: values.deadline
+        ? values.deadline.endOf("day").toISOString()
+        : null,
       assigned_user_ids: values.assigned_user_ids || [],
     };
 
@@ -292,14 +294,15 @@ export default function TasksPage() {
 
   /* ── Cập nhật trạng thái ─────────────────────── */
   /** Cập nhật dữ liệu được chọn và làm mới giao diện. */
-  const updateTaskStatus = async (taskId, newStatus) => {
-    try {
-      await taskApi.updateStatus(taskId, { status: newStatus });
-      message.success("Đã cập nhật trạng thái công việc");
-      loadAll();
-    } catch (err) {
-      message.error("Lỗi khi cập nhật trạng thái");
-    }
+  const updateTaskStatus = async (taskId, payload) => {
+    const updated = await taskApi.updateStatus(taskId, payload);
+    const replaceTask = (list) =>
+      list.map((task) => (task.id === updated.id ? updated : task));
+    setMyTasks(replaceTask);
+    setAssignedTasks(replaceTask);
+    setAllTasks(replaceTask);
+    message.success("Đã cập nhật trạng thái công việc");
+    return updated;
   };
 
   /* ── Render bộ lọc (dùng lại ở cả 2 tab) ─────── */
@@ -385,7 +388,11 @@ export default function TasksPage() {
         <>
           <FilterBar total={myTasks.length} shown={filteredMine.length} />
           <Card>
-            <TaskTable data={filteredMine} onStatusChange={updateTaskStatus} />
+            <TaskTable
+              data={filteredMine}
+              currentUserId={myId}
+              onStatusChange={updateTaskStatus}
+            />
           </Card>
         </>
       ),
@@ -411,6 +418,7 @@ export default function TasksPage() {
                 <Card>
                   <TaskTable
                     data={filteredAssigned}
+                    currentUserId={myId}
                     canScore
                     assignableUserIds={
                       new Set(assignableUsers.map((u) => u.id))
@@ -450,6 +458,7 @@ export default function TasksPage() {
                 <Card>
                   <TaskTable
                     data={filteredAll}
+                    currentUserId={myId}
                     canScore={false} // Lãnh đạo chỉ xem tổng quan, chấm điểm ở phần nhiệm vụ đã giao
                     assignableUserIds={new Set()}
                     onStatusChange={updateTaskStatus}

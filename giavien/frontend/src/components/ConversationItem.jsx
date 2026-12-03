@@ -11,11 +11,15 @@ export default function ConversationItem({
   return (
     <div
       className={`conversation-item ${active ? "conversation-item--active" : ""}`}
-      onClick={() => onSelect(conversation.conversation_id)}
     >
-      <span className="conversation-item__title">
+      <button
+        type="button"
+        className="conversation-item__title"
+        onClick={() => onSelect(conversation.conversation_id)}
+        aria-current={active ? "true" : undefined}
+      >
         {conversation.title || "Cuộc hội thoại mới"}
-      </span>
+      </button>
       <Tooltip title="Xóa hội thoại">
         <Button
           type="text"

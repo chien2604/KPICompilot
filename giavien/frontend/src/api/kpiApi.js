@@ -1,6 +1,10 @@
 import { apiClient } from "./client";
 
 export const kpiApi = {
+  evaluation: (userId, month) =>
+    apiClient
+      .get(`/kpi/users/${userId}/evaluation`, { params: { month } })
+      .then((response) => response.data),
   dashboard: (month) =>
     apiClient
       .get("/kpi/dashboard", { params: month ? { month } : {} })

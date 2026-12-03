@@ -136,6 +136,13 @@ OpenRouter hiện có; `voyageai/voyage-4` nhúng corpus, `voyageai/voyage-4-lit
 `python -m scripts.sync_chatbot_knowledge` để lập chỉ mục lần đầu; đọc
 [CHATBOT.md](CHATBOT.md) trước khi vận hành hoặc đồng bộ lại dữ liệu.
 
+## Chat nội bộ 1–1
+
+Chat cùng phòng ban tại `/internal-chat`, có WebSocket, typing, unread, reconnect
+và gửi tài liệu văn phòng với nút xem trước/tải xuống. Tổng tệp tối đa 100 MB/lần;
+vượt 1 GB/hội thoại sẽ dọn tệp cũ đến khi còn tối đa 200 MB.
+Hướng dẫn migration, cấu hình, hợp đồng API và kiểm thử: [INTERNAL_CHAT.md](INTERNAL_CHAT.md).
+
 ## Kiểm tra PostgreSQL
 
 ```bash

@@ -6,13 +6,14 @@ from pathlib import Path
 from ai_layer.evidence_analyzer import EvidenceAnalyzer
 from ai_layer.rag.graph_rag_service import GraphRAGService
 from db.models.evidences import TaskEvidence
-from db.models.tasks import Task
+from db.models.tasks import Task, TaskAssignment
 from db.models.users import User
 from fastapi import UploadFile
 from sqlalchemy.orm import Session
 
 from services.audit_service import record_audit_event
 from services.file_storage import FileStorage
+from services.task_service import mark_assignment_submitted
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,10 @@ class EvidenceService:
 
         self.db = db
         self.storage = FileStorage()
+
+    def _submit_output(self, evidence: TaskEvidence) -> None:
+        if evidence.result_type == "PRIMARY_OUTPUT":
+            mark_assignment_submitted(self.db.get(TaskAssignment, evidence.assignment_id))
 
     def upload_and_process(
         self, task_id: int, assignment_id: int, uploaded_by: int, file: UploadFile
@@ -41,6 +46,7 @@ class EvidenceService:
             file_path=file_path,
             status="PROCESSING",
             verification_status="PENDING_REVIEW",
+            result_type="PRIMARY_OUTPUT",
         )
         evidence.file_hash_sha256 = hashlib.sha256(Path(file_path).read_bytes()).hexdigest()
         self.db.add(evidence)
@@ -103,6 +109,7 @@ class EvidenceService:
                 file_hash_sha256=evidence.file_hash_sha256,
                 status="AI_CHECK_FAILED",
                 verification_status="PENDING_REVIEW",
+                result_type="PRIMARY_OUTPUT",
                 ai_summary=(
                     "AI chưa thể phân tích sản phẩm. "
                     "Người có thẩm quyền vẫn có thể kiểm tra và xác minh."
@@ -123,10 +130,12 @@ class EvidenceService:
                     "error_type": type(exc).__name__,
                 },
             )
+            self._submit_output(new_evidence)
             self.db.commit()
             self.db.refresh(new_evidence)
             return new_evidence
 
+        self._submit_output(evidence)
         self.db.commit()
         self.db.refresh(evidence)
         return evidence
@@ -162,6 +171,7 @@ class EvidenceService:
             entity_id=evidence.id,
             after={"source_type": evidence.source_type, "assignment_id": assignment_id},
         )
+        self._submit_output(evidence)
         self.db.commit()
         self.db.refresh(evidence)
         return evidence

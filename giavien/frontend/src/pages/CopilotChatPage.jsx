@@ -1,26 +1,22 @@
 import {
   Button,
-  Card,
+  Alert,
   DatePicker,
   Form,
   Input,
   Modal,
-  Progress,
   Select,
-  Space,
   Tooltip,
-  Typography,
   message,
 } from "antd";
 import {
-  BookOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   TrophyOutlined,
 } from "@ant-design/icons";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { chatbotApi } from "../api/chatbotApi";
 import { authApi } from "../api/authApi";
 import { conversationApi } from "../api/conversationApi";
@@ -33,11 +29,13 @@ import { useAuth } from "../contexts/AuthContext";
 export default function CopilotChatPage() {
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
-  const [sidebarLoading, setSidebarLoading] = useState(false);
+  const [sidebarLoading, setSidebarLoading] = useState(true);
+  const [historyError, setHistoryError] = useState(false);
+  const sending = useRef(false);
   const [conversations, setConversations] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [messages, setMessages] = useState([]);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 800);
   const [dashboard, setDashboard] = useState(null);
   const [taskForm] = Form.useForm();
   const [taskFormOpen, setTaskFormOpen] = useState(false);
@@ -45,6 +43,15 @@ export default function CopilotChatPage() {
   const [assignableUsers, setAssignableUsers] = useState([]);
   const [workCatalog, setWorkCatalog] = useState([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 800px)");
+    const closeHistory = (event) => {
+      if (event.matches) setSidebarOpen(false);
+    };
+    media.addEventListener("change", closeHistory);
+    return () => media.removeEventListener("change", closeHistory);
+  }, []);
 
   /** Nạp dữ liệu cần thiết từ API và cập nhật trạng thái giao diện. */
   const loadConversations = async () => {
@@ -70,6 +77,8 @@ export default function CopilotChatPage() {
       setActiveId(conversation.conversation_id);
       setMessages([]);
       return conversation;
+    } catch {
+      message.error("Không tạo được hội thoại. Vui lòng thử lại.");
     } finally {
       setSidebarLoading(false);
     }
@@ -77,6 +86,8 @@ export default function CopilotChatPage() {
 
   /** Khởi tạo dữ liệu ban đầu của màn hình hội thoại. */
   const bootstrap = async () => {
+    setSidebarLoading(true);
+    setHistoryError(false);
     try {
       const rows = await loadConversations();
       if (rows[0]) {
@@ -87,7 +98,9 @@ export default function CopilotChatPage() {
         setMessages([]);
       }
     } catch (error) {
-      message.error("Không tải được lịch sử hội thoại");
+      setHistoryError(true);
+    } finally {
+      setSidebarLoading(false);
     }
   };
 
@@ -99,9 +112,11 @@ export default function CopilotChatPage() {
       .catch(() => setDashboard(null));
   }, [user?.user_id]);
 
-  const taskCompletion = dashboard?.task_total
-    ? Math.round((dashboard.task_completed / dashboard.task_total) * 100)
-    : 0;
+  const taskCompletion = dashboard
+    ? dashboard.task_total
+      ? Math.round((dashboard.task_completed / dashboard.task_total) * 100)
+      : 0
+    : null;
   const suggestions = [
     "Phân tích kết quả KPI của đơn vị",
     "Đơn vị nào đang có rủi ro?",
@@ -111,6 +126,8 @@ export default function CopilotChatPage() {
 
   /** Gửi nội dung hội thoại và cập nhật giao diện. */
   const send = async (question) => {
+    if (sending.current || sidebarLoading) return false;
+    sending.current = true;
     setLoading(true);
     const optimisticUserMessage = {
       message_id: `local-${Date.now()}`,
@@ -124,15 +141,31 @@ export default function CopilotChatPage() {
       let conversationId = activeId;
       if (!conversationId) {
         // Chỉ tạo hội thoại khi người dùng gửi tin nhắn đầu tiên.
-        const conversation = await createConversation();
+        const conversation = await conversationApi.create({});
         conversationId = conversation.conversation_id;
+        setActiveId(conversationId);
       }
       const response = await chatbotApi.send({
         conversation_id: conversationId,
         message: question,
       });
-      await loadConversation(response.conversation_id || conversationId);
-      await loadConversations();
+      setMessages((items) => [
+        ...items,
+        {
+          message_id: `reply-${Date.now()}`,
+          role: "assistant",
+          content: response.answer,
+          metadata_json: { sources: response.sources, action: response.action },
+        },
+      ]);
+      const refresh = await Promise.allSettled([
+        loadConversation(response.conversation_id || conversationId),
+        loadConversations(),
+      ]);
+      if (refresh.some((result) => result.status === "rejected"))
+        message.warning(
+          "Đã nhận phản hồi. Lịch sử chưa đồng bộ, bạn có thể tải lại sau.",
+        );
       if (response.action === "CREATE_TASK_FORM") {
         setTaskFormOpen(true);
         authApi
@@ -144,6 +177,7 @@ export default function CopilotChatPage() {
             ),
           );
       }
+      return true;
     } catch (error) {
       message.error(error.response?.data?.detail || "Không gọi được trợ lý.");
       setMessages((items) => [
@@ -152,12 +186,16 @@ export default function CopilotChatPage() {
           message_id: `error-${Date.now()}`,
           conversation_id: activeId,
           role: "assistant",
+          isError: true,
           content:
-            error.response?.data?.detail || "Chưa gọi được chatbot backend.",
+            error.response?.data?.detail ||
+            "Không kết nối được trợ lý. Bạn có thể gửi lại câu hỏi bên dưới.",
           created_at: new Date().toISOString(),
         },
       ]);
+      return false;
     } finally {
+      sending.current = false;
       setLoading(false);
     }
   };
@@ -215,6 +253,7 @@ export default function CopilotChatPage() {
 
   /** Xóa dữ liệu được chọn sau khi gọi API. */
   const removeConversation = async (conversationId) => {
+    setSidebarLoading(true);
     try {
       await conversationApi.remove(conversationId);
       const rows = await loadConversations();
@@ -229,17 +268,18 @@ export default function CopilotChatPage() {
       }
     } catch (error) {
       message.error("Không xóa được hội thoại");
+    } finally {
+      setSidebarLoading(false);
     }
   };
 
   return (
-    <Space direction="vertical" size={18} className="page">
-      <div className="page-intro">
+    <div className="page assistant-page">
+      <header className="assistant-page__header">
         <div>
-          <Typography.Title level={3}>Trợ lý công việc</Typography.Title>
-          <Typography.Text>
-            Trợ lý phân tích KPI, tiến độ nhiệm vụ và dữ liệu điều hành
-          </Typography.Text>
+          <span className="assistant-thread__eyebrow">KHÔNG GIAN LÀM VIỆC</span>
+          <h1>Trợ lý công việc</h1>
+          <p>Trao đổi, tra cứu và theo dõi dữ liệu điều hành.</p>
         </div>
         <Tooltip
           title={
@@ -247,33 +287,92 @@ export default function CopilotChatPage() {
           }
         >
           <Button
+            aria-label={
+              sidebarOpen ? "Ẩn lịch sử hội thoại" : "Hiện lịch sử hội thoại"
+            }
             icon={sidebarOpen ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />}
             onClick={() => setSidebarOpen((v) => !v)}
           />
         </Tooltip>
+      </header>
+      <div className="assistant-page__metrics">
+        <span>
+          <TrophyOutlined />
+          <small>KPI trung bình</small>
+          <strong>
+            {dashboard?.avg_kpi ?? "—"}
+            <em>/100</em>
+          </strong>
+        </span>
+        <span>
+          <CheckCircleOutlined />
+          <small>Nhiệm vụ hoàn thành</small>
+          <strong>{taskCompletion == null ? "—" : `${taskCompletion}%`}</strong>
+        </span>
+        <span className={dashboard?.task_overdue > 0 ? "is-warning" : ""}>
+          <ClockCircleOutlined />
+          <small>Nhiệm vụ quá hạn</small>
+          <strong>{dashboard?.task_overdue ?? "—"}</strong>
+        </span>
       </div>
+      {historyError && (
+        <Alert
+          type="warning"
+          showIcon
+          message="Chưa tải được lịch sử hội thoại"
+          action={
+            <Button onClick={bootstrap} disabled={loading || sidebarLoading}>
+              Thử lại
+            </Button>
+          }
+        />
+      )}
       <div
-        className={`copilot-layout ${sidebarOpen ? "" : "copilot-layout--collapsed"}`}
+        className={`assistant-page__layout ${sidebarOpen ? "" : "assistant-page__layout--collapsed"}`}
       >
         {sidebarOpen && (
           <ConversationSidebar
             conversations={conversations}
             activeId={activeId}
             loading={sidebarLoading}
+            disabled={loading || sidebarLoading || taskSubmitting}
             onCreate={() => createConversation()}
-            onSelect={(conversationId) =>
-              loadConversation(conversationId).catch(() =>
-                message.error("Không tải được hội thoại"),
-              )
-            }
+            onSelect={async (conversationId) => {
+              setSidebarLoading(true);
+              try {
+                await loadConversation(conversationId);
+                if (window.innerWidth <= 800) setSidebarOpen(false);
+              } catch {
+                message.error("Không tải được hội thoại");
+              } finally {
+                setSidebarLoading(false);
+              }
+            }}
             onDelete={removeConversation}
           />
         )}
-        <Card className="copilot-chat-card">
+        <section className="assistant-page__chat">
+          <div className="assistant-page__chat-heading">
+            <div>
+              <strong>
+                {conversations.find((item) => item.conversation_id === activeId)
+                  ?.title || "Cuộc hội thoại mới"}
+              </strong>
+              <span>
+                {sidebarLoading
+                  ? "Đang tải hội thoại…"
+                  : "KPI · Nhiệm vụ · Minh chứng"}
+              </span>
+            </div>
+            <span className="assistant-page__context-label">
+              Dữ liệu theo quyền truy cập
+            </span>
+          </div>
           <ChatBox
             messages={messages}
             onSend={send}
             loading={loading}
+            disabled={sidebarLoading || taskSubmitting}
             suggestions={suggestions}
             onAction={() => {
               setTaskFormOpen(true);
@@ -287,55 +386,7 @@ export default function CopilotChatPage() {
                 );
             }}
           />
-        </Card>
-        <aside className="copilot-context-panel">
-          <div className="copilot-context-panel__title">Thông tin nhanh</div>
-          <div className="copilot-context-metric">
-            <span className="copilot-context-metric__icon copilot-context-metric__icon--green">
-              <TrophyOutlined />
-            </span>
-            <small>Điểm KPI hiện tại</small>
-            <strong>
-              {dashboard?.avg_kpi ?? "—"}
-              <em>/100</em>
-            </strong>
-          </div>
-          <div className="copilot-context-metric">
-            <span className="copilot-context-metric__icon copilot-context-metric__icon--blue">
-              <CheckCircleOutlined />
-            </span>
-            <small>Tiến độ nhiệm vụ</small>
-            <strong>
-              {taskCompletion}
-              <em>%</em>
-            </strong>
-            <Progress percent={taskCompletion} showInfo={false} size="small" />
-          </div>
-          <div className="copilot-context-metric">
-            <span className="copilot-context-metric__icon copilot-context-metric__icon--orange">
-              <ClockCircleOutlined />
-            </span>
-            <small>Nhiệm vụ quá hạn</small>
-            <strong>
-              {dashboard?.task_overdue ?? "—"}
-              <em> nhiệm vụ</em>
-            </strong>
-          </div>
-          <div className="copilot-reference-list">
-            <div className="copilot-context-panel__title">
-              Tài liệu tham chiếu
-            </div>
-            <span>
-              <BookOutlined /> Nghị định 335/2025/NĐ-CP
-            </span>
-            <span>
-              <BookOutlined /> Quy định đánh giá KPI
-            </span>
-            <span>
-              <BookOutlined /> Dữ liệu nhiệm vụ và minh chứng
-            </span>
-          </div>
-        </aside>
+        </section>
       </div>
       <Modal
         title="Giao nhiệm vụ qua chatbot"
@@ -423,6 +474,6 @@ export default function CopilotChatPage() {
           </Form.Item>
         </Form>
       </Modal>
-    </Space>
+    </div>
   );
 }

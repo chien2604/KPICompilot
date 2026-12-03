@@ -9,6 +9,8 @@ import {
 import { statusLabel } from "../utils/formatters";
 
 const colors = {
+  VERIFIED: "success",
+  SUBMITTED: "processing",
   COMPLETED: "success",
   IN_PROGRESS: "processing",
   OVERDUE: "error",
@@ -20,6 +22,8 @@ const colors = {
 };
 
 const icons = {
+  VERIFIED: <CheckCircleOutlined />,
+  SUBMITTED: <ClockCircleOutlined />,
   COMPLETED: <CheckCircleOutlined />,
   IN_PROGRESS: <LoadingOutlined />,
   OVERDUE: <ExclamationCircleOutlined />,

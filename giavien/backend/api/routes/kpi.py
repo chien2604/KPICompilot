@@ -269,7 +269,6 @@ def user_profile(
         .join(TaskAssignment, TaskAssignment.task_id == Task.id)
         .filter(TaskAssignment.user_id == user_id)
         .order_by(Task.deadline.desc())
-        .limit(20)
         .all()
     )
     return {
@@ -278,6 +277,7 @@ def user_profile(
             "full_name": user.full_name,
             "email": user.email,
             "phone_number": user.phone_number,
+            "avatar_url": user.avatar_url,
             "birth_year": user.birth_year,
             "date_of_birth": user.date_of_birth,
             "ethnicity": user.ethnicity,
@@ -479,6 +479,46 @@ def get_assessment_inputs(
         "reviewed_by": row.reviewed_by if row else None,
         "updated_at": row.updated_at if row else None,
     }
+
+
+@router.get("/users/{user_id}/evaluation")
+def evaluation_data(
+    user_id: int,
+    month: str | None = None,
+    database_session: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    """Load the evaluation screen without loading/serializing task history."""
+    period_month = resolve_period_month(month)
+    target = database_session.get(User, user_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy cán bộ.")
+    if not can_view_user(current_user, target):
+        raise HTTPException(status_code=403, detail="Không có quyền xem đánh giá người này.")
+    person = {
+        "id": target.id,
+        "full_name": target.full_name,
+        "avatar_url": target.avatar_url,
+        "position_title": target.position_title,
+        "department": target.department.name if target.department else None,
+        "manager_id": target.manager_id,
+        "organization_role": target.organization_role,
+        "kpi_role_template": target.kpi_role_template,
+        "is_kpi_eligible": target.is_kpi_eligible,
+    }
+    result = {"user": person, "period_month": period_month, "criteria": [], "inputs": {}, "score": None}
+    if not target.is_kpi_eligible:
+        return result
+    result["criteria"] = criteria(target.kpi_role_template, database_session, current_user)
+    result["inputs"] = get_assessment_inputs(user_id, period_month, database_session, current_user)
+    score = (
+        database_session.query(KPIScore)
+        .filter(KPIScore.user_id == user_id, KPIScore.period_month == period_month)
+        .order_by(KPIScore.created_at.desc())
+        .first()
+    )
+    result["score"] = _score_dict(score) if score else None
+    return result
 
 
 @router.put("/users/{user_id}/assessment-inputs")

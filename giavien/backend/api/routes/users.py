@@ -1,4 +1,5 @@
 import re
+import anyio
 
 from core.deps import get_current_user, require_admin
 from core.organization import (
@@ -19,6 +20,8 @@ from db.models.kpi import KPIScore
 from db.models.reports import Report
 from db.models.tasks import Task, TaskAssignment
 from db.models.users import User
+from db.models.internal_chat import InternalConversation
+from realtime.connection_manager import manager as internal_chat_manager
 from fastapi import APIRouter, Depends, HTTPException
 from schemas.users import PasswordResetRequest, UserAccountUpdate, UserCreate
 from sqlalchemy import delete as sql_delete
@@ -341,6 +344,7 @@ def update_user(
 
     database_session.commit()
     database_session.refresh(user)
+    anyio.from_thread.run(internal_chat_manager.revalidate)
     return user_to_dict(user)
 
 
@@ -377,6 +381,7 @@ def deactivate_user(
         )
     user.is_active = False
     database_session.commit()
+    anyio.from_thread.run(internal_chat_manager.revalidate)
     return {
         "status": "success",
         "message": f"Đã vô hiệu hóa tài khoản {user.full_name}.",
@@ -396,6 +401,11 @@ def delete_user_hard(
         raise HTTPException(
             status_code=400, detail="Không thể xóa tài khoản của chính mình."
         )
+
+    if database_session.query(InternalConversation).filter(
+        (InternalConversation.user_low_id == user_id) | (InternalConversation.user_high_id == user_id)
+    ).first():
+        raise HTTPException(409, "Tài khoản có lịch sử chat. Hãy vô hiệu hóa để giữ lại lịch sử.")
 
     try:
         database_session.execute(

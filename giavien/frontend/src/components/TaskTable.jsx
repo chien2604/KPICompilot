@@ -1,294 +1,13 @@
-import {
-  Avatar,
-  Badge,
-  Button,
-  Descriptions,
-  Drawer,
-  Progress,
-  Select,
-  Space,
-  Table,
-  Tag,
-  Timeline,
-  Tooltip,
-  Typography,
-} from "antd";
-import {
-  CalendarOutlined,
-  ClockCircleOutlined,
-  FileTextOutlined,
-  TeamOutlined,
-  TrophyOutlined,
-  UserOutlined,
-} from "@ant-design/icons";
+import { Avatar, Badge, Table, Tooltip } from "antd";
+import { UserOutlined } from "@ant-design/icons";
 import { useState } from "react";
 import StatusTag from "./StatusTag";
+import TaskDetailDrawer from "./TaskDetailDrawer";
 import { formatDate } from "../utils/formatters";
 
-const PRIORITY_LABEL = { HIGH: "Cao", MEDIUM: "Trung bình", LOW: "Thấp" };
-
-const STATUS_PROGRESS = {
-  VERIFIED: 100,
-  SUBMITTED: 100,
-  IN_PROGRESS: 50,
-  NOT_STARTED: 0,
-  OVERDUE: 75,
-};
-const STATUS_COLOR = {
-  VERIFIED: "#16a34a",
-  SUBMITTED: "#2563eb",
-  IN_PROGRESS: "#f59e0b",
-  NOT_STARTED: "#94a3b8",
-  OVERDUE: "#e53935",
-};
-
-const STATUS_OPTIONS = [
-  { value: "VERIFIED", label: "Đã xác minh", color: "#16a34a" },
-  { value: "SUBMITTED", label: "Chờ xác minh", color: "#2563eb" },
-  { value: "IN_PROGRESS", label: "Đang thực hiện", color: "#f59e0b" },
-  { value: "NOT_STARTED", label: "Chưa bắt đầu", color: "#64748b" },
-];
-
-/** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
-function TaskDetailDrawer({ task, open, onClose, onStatusChange, onEditTask }) {
-  if (!task) return null;
-
-  const totalAssignees = task.assignees?.length || 0;
-  const scoredCount =
-    task.assignees?.filter((a) => a.leader_score != null).length || 0;
-  const avgScore =
-    totalAssignees > 0
-      ? (
-          task.assignees.reduce((s, a) => s + (a.final_score || 0), 0) /
-          totalAssignees
-        ).toFixed(1)
-      : null;
-
-  return (
-    <Drawer
-      title={
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <FileTextOutlined style={{ color: "#d31a1a", fontSize: 18 }} />
-          <span style={{ fontWeight: 700, fontSize: 16 }}>
-            Chi tiết nhiệm vụ
-          </span>
-        </div>
-      }
-      open={open}
-      onClose={onClose}
-      width={520}
-      styles={{ body: { padding: "20px 24px" } }}
-      extra={
-        onEditTask &&
-        task.status !== "VERIFIED" && (
-          <Button
-            type="primary"
-            onClick={() => {
-              onEditTask(task);
-              onClose();
-            }}
-          >
-            Sửa nhiệm vụ
-          </Button>
-        )
-      }
-    >
-      {/* Tiêu đề nhiệm vụ */}
-      <div style={{ marginBottom: 20 }}>
-        <Typography.Title level={4} style={{ margin: "0 0 6px" }}>
-          {task.title}
-        </Typography.Title>
-        {task.description && (
-          <Typography.Text
-            type="secondary"
-            style={{ fontSize: 14, lineHeight: 1.6 }}
-          >
-            {task.description}
-          </Typography.Text>
-        )}
-      </div>
-
-      {/* Trạng thái + tiến độ */}
-      <div style={{ marginBottom: 20 }}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            marginBottom: 8,
-          }}
-        >
-          <Select
-            value={task.status}
-            onChange={(newStatus) => onStatusChange?.(task.id, newStatus)}
-            disabled={task.status === "VERIFIED" || !onStatusChange}
-            style={{ width: 150 }}
-            options={STATUS_OPTIONS}
-            optionRender={(option) => (
-              <span style={{ color: option.data.color, fontWeight: 500 }}>
-                {option.data.label}
-              </span>
-            )}
-          />
-          {task.priority && (
-            <Tag className="task-detail-chip">
-              {PRIORITY_LABEL[task.priority]}
-            </Tag>
-          )}
-          <Tag className="task-detail-chip">
-            Mã: {task.work_catalog_code || "—"}
-          </Tag>
-        </div>
-        <Progress
-          percent={STATUS_PROGRESS[task.status] || 0}
-          strokeColor={STATUS_COLOR[task.status]}
-          showInfo={false}
-          size="small"
-        />
-      </div>
-
-      {/* Thông tin cơ bản */}
-      <Descriptions
-        column={1}
-        size="small"
-        bordered
-        style={{ marginBottom: 20 }}
-      >
-        <Descriptions.Item
-          label={
-            <span>
-              <CalendarOutlined /> Hạn xử lý
-            </span>
-          }
-        >
-          {task.deadline ? (
-            <span
-              style={{
-                fontWeight: 600,
-                color: task.status === "OVERDUE" ? "#dc2626" : "inherit",
-              }}
-            >
-              {formatDate(task.deadline)}
-            </span>
-          ) : (
-            "—"
-          )}
-        </Descriptions.Item>
-        <Descriptions.Item
-          label={
-            <span>
-              <TrophyOutlined /> Hệ số quy đổi
-            </span>
-          }
-        >
-          <span style={{ fontWeight: 600 }}>
-            {task.conversion_factor ?? "—"}
-          </span>
-        </Descriptions.Item>
-        <Descriptions.Item
-          label={
-            <span>
-              <ClockCircleOutlined /> Tạo lúc
-            </span>
-          }
-        >
-          {formatDate(task.created_at)}
-        </Descriptions.Item>
-        <Descriptions.Item label="Minh chứng">
-          <Badge
-            count={task.evidence_count || 0}
-            showZero
-            style={{
-              background: task.evidence_count > 0 ? "#475569" : "#94a3b8",
-            }}
-          />
-        </Descriptions.Item>
-      </Descriptions>
-
-      {/* Người thực hiện */}
-      {task.assignees?.length > 0 && (
-        <div style={{ marginBottom: 16 }}>
-          <div
-            style={{
-              fontWeight: 700,
-              fontSize: 14,
-              marginBottom: 10,
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            <TeamOutlined style={{ color: "#64748b" }} />
-            Người thực hiện
-            <span style={{ fontWeight: 400, color: "#64748b", fontSize: 13 }}>
-              — {scoredCount}/{totalAssignees} đã chấm điểm
-              {avgScore && ` · Điểm TB: ${avgScore}`}
-            </span>
-          </div>
-          <Space direction="vertical" style={{ width: "100%" }} size={8}>
-            {task.assignees.map((a) => (
-              <div
-                key={a.user_id}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "8px 12px",
-                  background: "#f8fafc",
-                  borderRadius: 6,
-                  border: "1px solid #f1f5f9",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <Avatar
-                    size={32}
-                    icon={<UserOutlined />}
-                    style={{ background: "#e2e8f0", color: "#475569" }}
-                  />
-                  <span style={{ fontWeight: 600, fontSize: 14 }}>
-                    {a.full_name}
-                  </span>
-                </div>
-                <div className="task-assignee-scores">
-                  {a.self_score != null && (
-                    <Tooltip title="Tự chấm">
-                      <span>Tự chấm {a.self_score}</span>
-                    </Tooltip>
-                  )}
-                  {a.leader_score != null && (
-                    <Tooltip title="Lãnh đạo chấm">
-                      <span>Lãnh đạo {a.leader_score}</span>
-                    </Tooltip>
-                  )}
-                  {a.final_score != null && (
-                    <Tooltip title="Điểm cuối">
-                      <strong>
-                        Kết quả {Number(a.final_score).toFixed(1)}
-                      </strong>
-                    </Tooltip>
-                  )}
-                  {a.progress_percent != null && (
-                    <span>Tiến độ {a.progress_percent}%</span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </Space>
-        </div>
-      )}
-
-      <Button block onClick={onClose} style={{ marginTop: 8 }}>
-        Đóng
-      </Button>
-    </Drawer>
-  );
-}
-
-/* ─────────────────────────────────────────────── */
-
-/** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
 export default function TaskTable({
   data = [],
+  currentUserId,
   loading = false,
   canScore = false,
   assignableUserIds = new Set(),
@@ -298,12 +17,14 @@ export default function TaskTable({
 }) {
   const [selected, setSelected] = useState(null);
 
-  /** Xử lý sự kiện giao diện và cập nhật trạng thái liên quan. */
-  const handleStatusChange = (taskId, newStatus) => {
-    if (selected && selected.id === taskId) {
-      setSelected({ ...selected, status: newStatus });
+  const selectedTask =
+    data.find((task) => task.id === selected?.id) || selected;
+  const handleStatusChange = async (taskId, payload) => {
+    const updated = await onStatusChange(taskId, payload);
+    if (updated?.id === taskId) {
+      setSelected((current) => (current?.id === taskId ? updated : current));
     }
-    onStatusChange?.(taskId, newStatus);
+    return updated;
   };
 
   const columns = [
@@ -416,10 +137,14 @@ export default function TaskTable({
       />
 
       <TaskDetailDrawer
-        task={selected}
+        task={selectedTask}
         open={!!selected}
         onClose={() => setSelected(null)}
-        onStatusChange={handleStatusChange}
+        currentUserId={currentUserId}
+        onStatusChange={onStatusChange ? handleStatusChange : undefined}
+        canScore={canScore}
+        assignableUserIds={assignableUserIds}
+        onScoreAssignment={onScoreAssignment}
         onEditTask={onEditTask}
       />
     </>

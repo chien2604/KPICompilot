@@ -12,3 +12,4 @@ backend/**/*.pyc
 backend/storage/uploads/*
 backend/storage/kuzu_db/*
 backend/storage/imports/*
+backend/storage/internal-chat/

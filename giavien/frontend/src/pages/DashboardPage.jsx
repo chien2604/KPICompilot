@@ -1,86 +1,110 @@
-import { Card, Col, Empty, List, Row, Space, Typography, Spin } from "antd";
-import {
-  CheckCircleOutlined,
-  ClockCircleOutlined,
-  TeamOutlined,
-  TrophyOutlined,
-  UserOutlined,
-} from "@ant-design/icons";
-import { useEffect, useState } from "react";
-import { kpiApi } from "../api/kpiApi";
-import { userApi } from "../api/userApi";
+import { Alert, Button, Card, Col, Empty, Row, Space, Spin } from "antd";
+import { PieChartOutlined, LineChartOutlined } from "@ant-design/icons";
+import { useEffect } from "react";
+import { useDashboardData } from "../contexts/DashboardDataContext";
 import KpiDonutChart from "../components/KpiDonutChart";
 import KpiTrendChart from "../components/KpiTrendChart";
-import StatCard from "../components/StatCard";
-import OrgHeatmap from "../components/OrgHeatmap";
+import {
+  DashboardIntro,
+  DashboardStats,
+  DashboardRankings,
+  DashboardOrganization,
+} from "../components/DashboardOverview";
+import "../styles/dashboard-charts.css";
+import "../styles/dashboard-overview.css";
 
-/** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
-function OrganizationDashboard({ dashboard, organization }) {
+function DashboardChartCard({ title, trend = false, children }) {
+  const Icon = trend ? LineChartOutlined : PieChartOutlined;
+  return (
+    <Card
+      className="dashboard-chart-card"
+      title={
+        <div className="dashboard-chart-heading">
+          <span
+            className={`dashboard-chart-heading__icon${trend ? " dashboard-chart-heading__icon--trend" : ""}`}
+            aria-hidden="true"
+          >
+            <Icon />
+          </span>
+          <div className="dashboard-chart-heading__text">
+            <strong>{title}</strong>
+            <small>
+              {trend
+                ? "Điểm KPI đã xác nhận theo kỳ"
+                : "Phân bố nhiệm vụ theo trạng thái"}
+            </small>
+          </div>
+        </div>
+      }
+    >
+      {children}
+    </Card>
+  );
+}
+
+function DashboardCharts({ dashboard, personal = false, department = false }) {
+  return (
+    <Row gutter={[16, 16]} className="dashboard-equal-row">
+      <Col xs={24} lg={12}>
+        <DashboardChartCard
+          title={
+            personal
+              ? "Tiến độ công việc cá nhân"
+              : department
+                ? "Trạng thái nhiệm vụ đơn vị"
+                : "Trạng thái nhiệm vụ"
+          }
+        >
+          <KpiDonutChart data={dashboard.task_status} />
+        </DashboardChartCard>
+      </Col>
+      <Col xs={24} lg={12}>
+        <DashboardChartCard
+          title={
+            personal
+              ? "Xu hướng KPI cá nhân"
+              : department
+                ? "Xu hướng KPI đơn vị"
+                : "Xu hướng KPI toàn tổ chức"
+          }
+          trend
+        >
+          <KpiTrendChart data={dashboard.kpi_trend} />
+        </DashboardChartCard>
+      </Col>
+    </Row>
+  );
+}
+
+function OrganizationDashboard({
+  dashboard,
+  organization,
+  refreshing,
+  organizationLoading,
+  organizationError,
+  refreshOrganization,
+}) {
+  const unitCount =
+    organization?.departments.filter((item) =>
+      ["LEADERSHIP", "UNIT"].includes(item.unit_type),
+    ).length ?? null;
   return (
     <Space
       direction="vertical"
-      size={18}
-      className="page"
+      size={20}
+      className="page dashboard-page"
       style={{ width: "100%" }}
     >
-      <div className="page-intro">
-        <div>
-          <Typography.Title level={3}>
-            Tổng quan UBND phường Gia Viên
-          </Typography.Title>
-          <Typography.Text>
-            Theo dõi kỷ cương, tiến độ công việc và chất lượng phục vụ người dân
-          </Typography.Text>
-        </div>
-        <span className="page-intro__period">Kỳ đánh giá · Tháng hiện tại</span>
-      </div>
-      <Row gutter={[16, 16]}>
-        <Col xs={24} md={6}>
-          <StatCard
-            title="Tổng cán bộ"
-            value={dashboard.total_users}
-            icon={<TeamOutlined />}
-            subtext={`${organization.departments.filter((item) => ["LEADERSHIP", "UNIT"].includes(item.unit_type)).length} đơn vị trực thuộc`}
-            tone="red"
-          />
-        </Col>
-        <Col xs={24} md={6}>
-          <StatCard
-            title="KPI trung bình"
-            value={dashboard.avg_kpi ?? 0}
-            precision={1}
-            suffix="/100"
-            icon={<TrophyOutlined />}
-            subtext={`${dashboard.kpi_eligible_users} người thuộc phạm vi KPI`}
-            tone="green"
-          />
-        </Col>
-        <Col xs={24} md={6}>
-          <StatCard
-            title="Nhiệm vụ hoàn thành"
-            value={dashboard.task_completed}
-            suffix={`/${dashboard.task_total}`}
-            icon={<CheckCircleOutlined />}
-            subtext={
-              dashboard.task_total
-                ? `${Math.round((dashboard.task_completed / dashboard.task_total) * 100)}% tổng nhiệm vụ`
-                : "Chưa có nhiệm vụ"
-            }
-            tone="blue"
-          />
-        </Col>
-        <Col xs={24} md={6}>
-          <StatCard
-            title="Nhiệm vụ quá hạn"
-            value={dashboard.task_overdue}
-            icon={<ClockCircleOutlined />}
-            subtext="Cần ưu tiên xử lý"
-            tone="orange"
-          />
-        </Col>
-      </Row>
+      <DashboardIntro
+        title="Tổng quan UBND phường Gia Viên"
+        description="Theo dõi tiến độ công việc và chất lượng phục vụ người dân"
+        period={dashboard.period_month}
+        updating={refreshing}
+      />
       <div className="gov-motto-banner">
-        <span className="gov-motto-banner__seal">★</span>
+        <span className="gov-motto-banner__seal" aria-hidden="true">
+          ★
+        </span>
         <div>
           <strong>KỶ CƯƠNG · TRÁCH NHIỆM · HIỆU QUẢ · PHỤC VỤ NHÂN DÂN</strong>
           <span>
@@ -88,235 +112,79 @@ function OrganizationDashboard({ dashboard, organization }) {
           </span>
         </div>
       </div>
-      <Card
-        className="organization-card"
-        title="Cơ cấu cán bộ, công chức, viên chức"
-        extra={`${dashboard.kpi_eligible_users}/${dashboard.total_users} người thuộc phạm vi KPI`}
-      >
-        <OrgHeatmap {...organization} compact />
-      </Card>
-      <Row gutter={[16, 16]} className="dashboard-equal-row">
-        <Col xs={24} lg={12}>
-          <Card title="Trạng thái nhiệm vụ" className="dashboard-chart-card">
-            <KpiDonutChart data={dashboard.task_status} />
-          </Card>
-        </Col>
-        <Col xs={24} lg={12}>
-          <Card
-            title="Xu hướng KPI toàn tổ chức"
-            className="dashboard-chart-card"
-          >
-            <KpiTrendChart data={dashboard.kpi_trend} />
-          </Card>
-        </Col>
-      </Row>
-      <Row gutter={[16, 16]} className="dashboard-equal-row">
-        <Col xs={24} lg={12}>
-          <Card title="Top 5 KPI cao nhất">
-            <List
-              dataSource={dashboard.top_users}
-              renderItem={(item) => (
-                <List.Item>
-                  <b>{item.full_name}</b>
-                  <span>{item.score}</span>
-                </List.Item>
-              )}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} lg={12}>
-          <Card title="Top 5 KPI thấp nhất">
-            <List
-              dataSource={dashboard.low_users}
-              renderItem={(item) => (
-                <List.Item>
-                  <b>{item.full_name}</b>
-                  <span>{item.score}</span>
-                </List.Item>
-              )}
-            />
-          </Card>
-        </Col>
-      </Row>
+      <DashboardStats dashboard={dashboard} unitCount={unitCount} />
+      <DashboardCharts dashboard={dashboard} />
+      <DashboardRankings dashboard={dashboard} />
+      <DashboardOrganization
+        dashboard={dashboard}
+        organization={organization}
+        loading={organizationLoading}
+        error={organizationError}
+        onRetry={refreshOrganization}
+      />
     </Space>
   );
 }
 
-/** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
-function DepartmentDashboard({ dashboard }) {
+function DepartmentDashboard({ dashboard, refreshing }) {
   return (
     <Space
       direction="vertical"
-      size={18}
-      className="page"
+      size={20}
+      className="page dashboard-page"
       style={{ width: "100%" }}
     >
-      <Typography.Title level={3}>
-        Tổng quan {dashboard.department_name || "đơn vị"}
-      </Typography.Title>
-      <Row gutter={[16, 16]}>
-        <Col xs={24} md={6}>
-          <StatCard
-            title="Nhân sự đơn vị"
-            value={dashboard.total_users}
-            icon={<TeamOutlined />}
-          />
-        </Col>
-        <Col xs={24} md={6}>
-          <StatCard
-            title="KPI trung bình đơn vị"
-            value={dashboard.avg_kpi ?? 0}
-            precision={1}
-            suffix="/100"
-            icon={<TrophyOutlined />}
-          />
-        </Col>
-        <Col xs={24} md={6}>
-          <StatCard
-            title="Nhiệm vụ hoàn thành"
-            value={dashboard.task_completed}
-            suffix={`/${dashboard.task_total}`}
-            icon={<CheckCircleOutlined />}
-          />
-        </Col>
-        <Col xs={24} md={6}>
-          <StatCard
-            title="Nhiệm vụ quá hạn"
-            value={dashboard.task_overdue}
-            icon={<ClockCircleOutlined />}
-          />
-        </Col>
-      </Row>
-      <Row gutter={[16, 16]} className="dashboard-equal-row">
-        <Col xs={24} lg={12}>
-          <Card
-            title="Trạng thái nhiệm vụ đơn vị"
-            className="dashboard-chart-card"
-          >
-            <KpiDonutChart data={dashboard.task_status} />
-          </Card>
-        </Col>
-        <Col xs={24} lg={12}>
-          <Card title="Xu hướng KPI đơn vị" className="dashboard-chart-card">
-            <KpiTrendChart data={dashboard.kpi_trend} />
-          </Card>
-        </Col>
-      </Row>
-      <Row gutter={[16, 16]} className="dashboard-equal-row">
-        <Col xs={24} lg={12}>
-          <Card title="Top 5 KPI cao nhất trong đơn vị">
-            <List
-              dataSource={dashboard.top_users}
-              renderItem={(item) => (
-                <List.Item>
-                  <b>{item.full_name}</b>
-                  <span>{item.score}</span>
-                </List.Item>
-              )}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} lg={12}>
-          <Card title="Top 5 KPI thấp nhất trong đơn vị">
-            <List
-              dataSource={dashboard.low_users}
-              renderItem={(item) => (
-                <List.Item>
-                  <b>{item.full_name}</b>
-                  <span>{item.score}</span>
-                </List.Item>
-              )}
-            />
-          </Card>
-        </Col>
-      </Row>
+      <DashboardIntro
+        title={`Tổng quan ${dashboard.department_name || "đơn vị"}`}
+        description="Theo dõi tiến độ nhiệm vụ và kết quả KPI của đơn vị"
+        period={dashboard.period_month}
+        updating={refreshing}
+      />
+      <DashboardStats dashboard={dashboard} />
+      <DashboardCharts dashboard={dashboard} department />
+      <DashboardRankings dashboard={dashboard} />
     </Space>
   );
 }
 
-/** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
-function PersonalDashboard({ dashboard }) {
+function PersonalDashboard({ dashboard, refreshing }) {
   return (
     <Space
       direction="vertical"
-      size={18}
-      className="page"
+      size={20}
+      className="page dashboard-page"
       style={{ width: "100%" }}
     >
-      <Typography.Title level={3}>Dashboard Cá nhân</Typography.Title>
-      <Row gutter={[16, 16]}>
-        <Col xs={24} md={8}>
-          <StatCard
-            title="Điểm KPI Cá nhân"
-            value={dashboard.avg_kpi}
-            precision={1}
-            suffix="/100"
-            icon={<UserOutlined />}
-          />
-        </Col>
-        <Col xs={24} md={8}>
-          <StatCard
-            title="Nhiệm vụ hoàn thành"
-            value={dashboard.task_completed}
-            suffix={`/${dashboard.task_total}`}
-            icon={<CheckCircleOutlined />}
-          />
-        </Col>
-        <Col xs={24} md={8}>
-          <StatCard
-            title="Nhiệm vụ quá hạn"
-            value={dashboard.task_overdue}
-            icon={<ClockCircleOutlined />}
-          />
-        </Col>
-      </Row>
-      <Row gutter={[16, 16]} className="dashboard-equal-row">
-        <Col xs={24} lg={12}>
-          <Card
-            title="Tiến độ công việc cá nhân"
-            className="dashboard-chart-card"
-          >
-            <KpiDonutChart data={dashboard.task_status} />
-          </Card>
-        </Col>
-        <Col xs={24} lg={12}>
-          <Card title="Xu hướng KPI cá nhân" className="dashboard-chart-card">
-            <KpiTrendChart data={dashboard.kpi_trend} />
-          </Card>
-        </Col>
-      </Row>
+      <DashboardIntro
+        title="Tổng quan cá nhân"
+        description="Theo dõi tiến độ công việc và kết quả KPI của bạn"
+        period={dashboard.period_month}
+        updating={refreshing}
+      />
+      <DashboardStats dashboard={dashboard} />
+      <DashboardCharts dashboard={dashboard} personal />
     </Space>
   );
 }
 
 /** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
 export default function DashboardPage() {
-  const [data, setData] = useState(null);
-  const [organization, setOrganization] = useState({
-    data: [],
-    departments: [],
-    users: [],
-    ranking: [],
-  });
-  const [loading, setLoading] = useState(true);
+  const {
+    data,
+    organization,
+    refreshing,
+    organizationLoading,
+    error,
+    organizationError,
+    refresh,
+    refreshOrganization,
+  } = useDashboardData();
 
   useEffect(() => {
-    Promise.all([
-      kpiApi.dashboard(),
-      kpiApi.heatmap(),
-      userApi.departments(),
-      userApi.list(),
-      kpiApi.ranking({}).catch(() => []),
-    ])
-      .then(([dashboard, heatmap, departments, users, ranking]) => {
-        setData(dashboard);
-        setOrganization({ data: heatmap, departments, users, ranking });
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, []);
+    refresh();
+  }, [refresh]);
 
-  if (loading) {
+  if (!data && !error) {
     return (
       <div
         style={{
@@ -332,19 +200,44 @@ export default function DashboardPage() {
   }
 
   if (!data) {
-    return <Empty description="Không thể tải dữ liệu dashboard" />;
+    return (
+      <Empty description="Không thể tải dữ liệu Tổng quan">
+        <Button onClick={refresh}>Thử lại</Button>
+      </Empty>
+    );
   }
 
   const dashboard = data;
 
-  if (dashboard.scope === "personal") {
-    return <PersonalDashboard dashboard={dashboard} />;
-  }
-  if (dashboard.scope === "department") {
-    return <DepartmentDashboard dashboard={dashboard} />;
-  }
-
   return (
-    <OrganizationDashboard dashboard={dashboard} organization={organization} />
+    <>
+      {error && (
+        <Alert
+          type="warning"
+          showIcon
+          message="Chưa cập nhật được số liệu. Đang hiển thị dữ liệu đã tải trước đó."
+          action={
+            <Button size="small" onClick={refresh}>
+              Thử lại
+            </Button>
+          }
+          style={{ marginBottom: 16 }}
+        />
+      )}
+      {dashboard.scope === "personal" ? (
+        <PersonalDashboard dashboard={dashboard} refreshing={refreshing} />
+      ) : dashboard.scope === "department" ? (
+        <DepartmentDashboard dashboard={dashboard} refreshing={refreshing} />
+      ) : (
+        <OrganizationDashboard
+          dashboard={dashboard}
+          organization={organization}
+          refreshing={refreshing}
+          organizationLoading={organizationLoading}
+          organizationError={organizationError}
+          refreshOrganization={refreshOrganization}
+        />
+      )}
+    </>
   );
 }

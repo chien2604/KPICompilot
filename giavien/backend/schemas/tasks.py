@@ -1,6 +1,16 @@
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+
+def utc_deadline(value: datetime) -> datetime:
+    """Lưu hạn xử lý về UTC không kèm múi giờ, thống nhất với các mốc trong DB."""
+
+    return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+
+
+Deadline = Annotated[datetime, AfterValidator(utc_deadline)]
 
 
 class TaskAssignmentIn(BaseModel):
@@ -18,7 +28,7 @@ class TaskCreate(BaseModel):
     creator_id: int | None = None
     department_id: int | None = None
     work_catalog_item_id: int | None = None
-    deadline: datetime | None = None
+    deadline: Deadline | None = None
     priority: str = "MEDIUM"
     assigned_user_ids: list[int] = Field(default_factory=list)
 
@@ -29,7 +39,7 @@ class TaskUpdate(BaseModel):
     title: str | None = None
     description: str | None = None
     work_catalog_item_id: int | None = None
-    deadline: datetime | None = None
+    deadline: Deadline | None = None
     priority: str | None = None
 
 
@@ -37,7 +47,7 @@ class TaskStatusUpdate(BaseModel):
     """Khai báo cấu trúc dữ liệu và quy tắc kiểm tra dùng cho API."""
 
     status: str
-    progress_percent: float | None = None
+    progress_percent: float | None = Field(default=None, ge=0, le=100)
 
 
 class AssignmentVerification(BaseModel):

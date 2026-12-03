@@ -1,437 +1,384 @@
 import {
+  Alert,
   Breadcrumb,
   Button,
-  Card,
-  Descriptions,
+  Empty,
   Progress,
-  Space,
-  Typography,
-  List,
+  Skeleton,
+  Tabs,
   Tag,
-  Row,
-  Col,
-  Badge,
+  message,
 } from "antd";
 import {
+  ArrowLeftOutlined,
+  CheckCircleOutlined,
+  CloseCircleOutlined,
+  FileTextOutlined,
   ReloadOutlined,
-  CheckCircleFilled,
-  CloseCircleFilled,
-  HomeOutlined,
 } from "@ant-design/icons";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { evidenceApi } from "../api/evidenceApi";
 import { apiClient } from "../api/client";
-import { normalizePercentScore } from "../utils/formatters";
+import StatusTag from "../components/StatusTag";
+import { formatDate, normalizePercentScore } from "../utils/formatters";
+import "../styles/review-workspace.css";
 
-const { Title, Text, Paragraph } = Typography;
-
-/** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
 export default function EvidenceAnalysisPage() {
   const { evidenceId } = useParams();
   const [analysis, setAnalysis] = useState(null);
   const [task, setTask] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [taskError, setTaskError] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
+  const request = useRef(0);
 
-  /** Nạp dữ liệu cần thiết cho màn hình hiện tại. */
-  const load = () =>
-    evidenceApi.analysis(evidenceId).then((data) => {
+  const load = async () => {
+    const version = ++request.current;
+    setLoading(true);
+    setError("");
+    setTask(null);
+    setTaskError(false);
+    try {
+      const data = await evidenceApi.analysis(evidenceId);
+      if (version !== request.current) return;
       setAnalysis(data);
-      if (data?.task_id) {
-        apiClient
-          .get(`/tasks/${data.task_id}`)
-          .then((r) => setTask(r.data))
-          .catch(() => {});
+      if (data.task_id) {
+        try {
+          const response = await apiClient.get(`/tasks/${data.task_id}`);
+          if (version === request.current) setTask(response.data);
+        } catch {
+          if (version === request.current) setTaskError(true);
+        }
       }
-    });
+    } catch (err) {
+      if (version === request.current) {
+        setAnalysis(null);
+        setError(
+          err.response?.data?.detail ||
+            "Không thể tải kết quả phân tích minh chứng.",
+        );
+      }
+    } finally {
+      if (version === request.current) setLoading(false);
+    }
+  };
+
   useEffect(() => {
     load();
+    return () => {
+      request.current += 1;
+    };
   }, [evidenceId]);
 
-  /** Phân tích dữ liệu được chọn và hiển thị kết quả. */
   const analyze = async () => {
     setAnalyzing(true);
     try {
       await evidenceApi.analyze(evidenceId);
       await load();
+    } catch (err) {
+      message.error(
+        err.response?.data?.detail ||
+          "Không thể phân tích minh chứng. Vui lòng thử lại.",
+      );
     } finally {
       setAnalyzing(false);
     }
   };
 
-  if (!analysis) return null;
-
-  const score = normalizePercentScore(analysis.relevance_score);
-  /** Ánh xạ điểm phân tích sang màu hiển thị. */
-  const getScoreColor = (s) => {
-    if (s >= 85) return "#10b981";
-    if (s >= 65) return "#f59e0b";
-    return "#ef4444";
-  };
-  /** Ánh xạ điểm phân tích sang nhãn tiếng Việt. */
-  const getScoreLabel = (s) => {
-    if (s >= 90) return "Xuất sắc";
-    if (s >= 80) return "Tốt";
-    if (s >= 65) return "Đạt yêu cầu";
-    if (s >= 40) return "Chưa đạt";
-    return "Không phù hợp";
-  };
-
-  const scoreColor = getScoreColor(score);
+  const hasScore =
+    analysis?.relevance_score != null &&
+    analysis.relevance_score !== "" &&
+    Number.isFinite(Number(analysis.relevance_score));
+  const score = hasScore
+    ? normalizePercentScore(analysis.relevance_score)
+    : null;
+  const checklist = Array.isArray(analysis?.checklist)
+    ? analysis.checklist
+    : [];
+  const metCount = checklist.filter((item) => item.met === true).length;
+  const scoreColor = score >= 65 ? "#2563eb" : "#dc2626";
+  const observations = (items, emptyText) =>
+    items?.length ? (
+      <ul className="review-observations">
+        {items.map((item, index) => (
+          <li key={index}>{item}</li>
+        ))}
+      </ul>
+    ) : (
+      <p className="review-muted">{emptyText}</p>
+    );
 
   return (
-    <div className="page evidence-analysis-page">
-      <div className="evidence-analysis-header">
-        <Breadcrumb
-          items={[
-            {
-              title: (
-                <Link to="/evidences">
-                  <HomeOutlined /> Minh chứng
-                </Link>
-              ),
-            },
-            { title: "Phân tích minh chứng" },
-          ]}
-        />
-        <div className="page-title-row evidence-analysis-title-row">
-          <div>
-            <Title level={3}>Phân tích minh chứng</Title>
-            <Text type="secondary">
-              Đối chiếu nội dung sản phẩm với nhiệm vụ và tiêu chí kiểm tra
-            </Text>
-          </div>
+    <div className="page review-workspace analysis-review">
+      <Breadcrumb
+        items={[
+          { title: <Link to="/evidences">Minh chứng</Link> },
+          { title: "Phân tích minh chứng" },
+        ]}
+      />
+      <header className="review-page-header">
+        <div>
+          <span className="review-eyebrow">ĐỐI CHIẾU SẢN PHẨM</span>
+          <h1>Phân tích minh chứng</h1>
+          <p>Kiểm tra mức độ phù hợp, tiêu chí và nội dung cần bổ sung.</p>
+        </div>
+        <div className="review-header-actions">
+          <Link to="/evidences">
+            <Button icon={<ArrowLeftOutlined />}>Minh chứng</Button>
+          </Link>
           <Button
-            icon={<ReloadOutlined />}
-            onClick={analyze}
             type="primary"
+            icon={<ReloadOutlined />}
             loading={analyzing}
+            disabled={loading || !analysis || analysis.status === "PROCESSING"}
+            onClick={analyze}
           >
-            {analyzing ? "Đang phân tích..." : "Phân tích lại"}
+            Phân tích lại
           </Button>
         </div>
-      </div>
-
-      <Row gutter={[18, 18]} className="evidence-analysis-grid">
-        {/* LEFT PANEL: Input (Extracted Text) */}
-        <Col xs={24} lg={8}>
-          <Card
-            title="Nội dung trích xuất"
-            className="evidence-analysis-card evidence-analysis-input-card"
-          >
-            <pre className="text-preview">
-              {analysis.extracted_text || "Chưa có nội dung"}
-            </pre>
-          </Card>
-        </Col>
-
-        {/* RIGHT PANEL: Output (AI Results) */}
-        <Col xs={24} lg={16}>
-          <Space
-            direction="vertical"
-            size="middle"
-            className="evidence-analysis-results"
-          >
-            {/* Card thông tin nhiệm vụ */}
-            {(task || analysis?.task_id) && (
-              <Card
-                size="small"
-                className="evidence-analysis-card evidence-task-card"
-                title={
-                  <span
-                    style={{ fontSize: 14, fontWeight: 700, color: "#1e293b" }}
-                  >
-                    Nhiệm vụ liên quan
-                  </span>
-                }
-                style={{ background: "#f8fafc", borderColor: "#e2e8f0" }}
-              >
-                {task ? (
-                  <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
-                    <Descriptions.Item label="Tên" span={2}>
-                      <span style={{ fontWeight: 600 }}>{task.title}</span>
-                    </Descriptions.Item>
-                    <Descriptions.Item label="Trạng thái">
-                      <Tag
-                        color={task.status === "VERIFIED" ? "green" : "default"}
-                      >
-                        {task.status === "VERIFIED"
-                          ? "Đã xác minh"
-                          : task.status}
-                      </Tag>
-                    </Descriptions.Item>
-                    <Descriptions.Item label="Mã công việc">
-                      {task.work_catalog_code || "—"}
-                    </Descriptions.Item>
-                    <Descriptions.Item label="Hạn xử lý">
-                      {task.deadline
-                        ? new Date(task.deadline).toLocaleDateString("vi-VN")
-                        : "—"}
-                    </Descriptions.Item>
-                    <Descriptions.Item label="Hệ số quy đổi">
-                      {task.conversion_factor ?? "—"}
-                    </Descriptions.Item>
-                    {task.description && (
-                      <Descriptions.Item label="Mô tả" span={2}>
-                        <span style={{ color: "#64748b", fontSize: 13 }}>
-                          {task.description}
-                        </span>
-                      </Descriptions.Item>
-                    )}
-                    {task.assignees?.length > 0 && (
-                      <Descriptions.Item label="Người thực hiện" span={2}>
-                        <span>
-                          {task.assignees.map((a) => a.full_name).join(", ")}
-                        </span>
-                      </Descriptions.Item>
-                    )}
-                  </Descriptions>
-                ) : (
-                  <span style={{ color: "#94a3b8", fontSize: 13 }}>
-                    Đang tải thông tin nhiệm vụ #{analysis.task_id}...
-                  </span>
-                )}
-              </Card>
+      </header>
+      {loading ? (
+        <section className="review-panel">
+          <Skeleton active paragraph={{ rows: 7 }} />
+        </section>
+      ) : error ? (
+        <Alert
+          type="error"
+          showIcon
+          message="Chưa tải được minh chứng"
+          description={error}
+          action={<Button onClick={load}>Thử lại</Button>}
+        />
+      ) : (
+        analysis && (
+          <>
+            {analysis.status === "FAILED" && (
+              <Alert
+                type="error"
+                showIcon
+                message="Lần phân tích gần nhất gặp lỗi"
+                description="Bạn có thể phân tích lại để cập nhật kết quả."
+              />
             )}
-
-            <Card className="evidence-analysis-card evidence-score-card">
-              <Row gutter={[24, 20]} align="middle" wrap>
-                <Col>
-                  <div className="evidence-score-summary">
-                    <Progress
-                      type="circle"
-                      percent={score}
-                      strokeColor={scoreColor}
-                      format={(percent) => (
-                        <div
-                          style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            lineHeight: 1,
-                          }}
-                        >
-                          <span
-                            style={{
-                              fontSize: 28,
-                              fontWeight: 800,
-                              color: scoreColor,
-                            }}
-                          >
-                            {percent}
-                          </span>
-                          <span style={{ fontSize: 16, color: "#888" }}>
-                            / 100
-                          </span>
-                        </div>
-                      )}
-                      size={116}
-                    />
-                    <div className="evidence-score-label">
-                      <Tag
-                        color={scoreColor}
-                        style={{
-                          fontWeight: 600,
-                          border: "none",
-                          borderRadius: 12,
-                        }}
-                      >
-                        {getScoreLabel(score)}
-                      </Tag>
-                    </div>
+            {analysis.status === "PROCESSING" && (
+              <Alert
+                type="info"
+                showIcon
+                message="Minh chứng đang được xử lý"
+                action={
+                  <Button onClick={load} icon={<ReloadOutlined />}>
+                    Cập nhật
+                  </Button>
+                }
+              />
+            )}
+            <section className="review-panel analysis-review__summary">
+              <div className="analysis-review__score">
+                {hasScore ? (
+                  <Progress
+                    type="circle"
+                    size={94}
+                    percent={score}
+                    strokeColor={scoreColor}
+                    format={() => (
+                      <span>
+                        {score}
+                        <small>/100</small>
+                      </span>
+                    )}
+                  />
+                ) : (
+                  <div className="review-score-placeholder">
+                    —<small>/100</small>
                   </div>
-                </Col>
-                <Col flex="auto">
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 10,
-                      marginBottom: 12,
-                    }}
-                  >
-                    <Title level={4} style={{ margin: 0 }}>
-                      Kết quả đánh giá
-                    </Title>
-                    <Badge
-                      status={
-                        analysis.status === "ANALYZED"
-                          ? "success"
-                          : "processing"
-                      }
-                      text={
-                        analysis.status === "ANALYZED"
-                          ? "Đã phân tích"
-                          : analysis.status
-                      }
-                    />
-                  </div>
-
-                  <div
-                    style={{
-                      background: "#f8fafc",
-                      padding: 16,
-                      borderRadius: 8,
-                      border: "1px solid #e2e8f0",
-                    }}
-                  >
-                    <div
-                      style={{
-                        color: "#334155",
-                        fontSize: 13,
-                        fontWeight: 700,
-                        letterSpacing: "0.02em",
-                        marginBottom: 6,
-                      }}
-                    >
-                      Nhận xét
-                    </div>
-                    <Paragraph
-                      style={{ margin: 0, color: "#475569", fontSize: 15 }}
-                    >
-                      {analysis.summary || "Không có nhận xét"}
-                    </Paragraph>
-                  </div>
-                </Col>
-              </Row>
-            </Card>
-
-            {/* Checklist and Strengths/Weaknesses Row */}
-            <Row gutter={[16, 16]} className="evidence-analysis-bottom-row">
-              <Col xs={24} md={12}>
-                <Card
-                  title="Checklist kiểm tra"
-                  className="evidence-analysis-card evidence-checklist-card"
-                >
-                  <List
-                    size="small"
-                    dataSource={analysis.checklist || []}
-                    renderItem={(item) => (
-                      <List.Item
-                        style={{
-                          padding: "8px 12px",
-                          background: "rgba(0,0,0,0.02)",
-                          borderRadius: 8,
-                          marginBottom: 8,
-                          border: "none",
-                        }}
-                      >
-                        <Space align="start" style={{ width: "100%" }}>
-                          {item.met ? (
-                            <CheckCircleFilled
-                              style={{ color: "#10b981", marginTop: 4 }}
-                            />
+                )}
+                <div>
+                  <span className="review-muted">Mức độ phù hợp</span>
+                  <h2>
+                    {hasScore
+                      ? "Điểm đối chiếu nội dung"
+                      : "Chưa có điểm phân tích"}
+                  </h2>
+                  <StatusTag status={analysis.status} />
+                </div>
+              </div>
+              <div className="analysis-review__summary-copy">
+                <h3>Nhận xét</h3>
+                <p>
+                  {analysis.summary ||
+                    "Chưa có nhận xét. Phân tích minh chứng để xem kết quả đối chiếu với nhiệm vụ."}
+                </p>
+                <small className="review-muted">
+                  Kết quả phân tích hỗ trợ tham khảo; việc xác minh minh chứng
+                  do người có thẩm quyền thực hiện.
+                </small>
+              </div>
+            </section>
+            <div className="analysis-review__layout">
+              <section className="review-panel analysis-review__results">
+                <Tabs
+                  defaultActiveKey="checklist"
+                  items={[
+                    {
+                      key: "checklist",
+                      label: `Tiêu chí kiểm tra (${checklist.length})`,
+                      children: (
+                        <>
+                          <div className="review-section-heading">
+                            <div>
+                              <h2>Đối chiếu tiêu chí</h2>
+                              <p>Xem từng tiêu chí và căn cứ nhận xét.</p>
+                            </div>
+                            <Tag color="blue">
+                              {metCount}/{checklist.length} đáp ứng
+                            </Tag>
+                          </div>
+                          {checklist.length ? (
+                            <div className="analysis-review__checklist">
+                              {checklist.map((item, index) => (
+                                <div
+                                  className={`analysis-review__criterion ${item.met === false ? "is-unmet" : ""}`}
+                                  key={index}
+                                >
+                                  <span className="analysis-review__criterion-icon">
+                                    {item.met === true ? (
+                                      <CheckCircleOutlined />
+                                    ) : item.met === false ? (
+                                      <CloseCircleOutlined />
+                                    ) : (
+                                      <FileTextOutlined />
+                                    )}
+                                  </span>
+                                  <div>
+                                    <strong>
+                                      {item.item || `Tiêu chí ${index + 1}`}
+                                    </strong>
+                                    <small>
+                                      {item.met === true
+                                        ? "Đáp ứng"
+                                        : item.met === false
+                                          ? "Cần bổ sung"
+                                          : "Chưa xác định"}
+                                    </small>
+                                    {item.note && <p>{item.note}</p>}
+                                    {item.met === false &&
+                                      item.deduction != null &&
+                                      Number(item.deduction) > 0 && (
+                                        <span className="review-warning">
+                                          Điểm trừ tham khảo: {item.deduction}
+                                        </span>
+                                      )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
                           ) : (
-                            <CloseCircleFilled
-                              style={{ color: "#ef4444", marginTop: 4 }}
+                            <Empty
+                              image={Empty.PRESENTED_IMAGE_SIMPLE}
+                              description="Chưa có tiêu chí được phân tích"
                             />
                           )}
-                          <div style={{ flex: 1 }}>
-                            <Text strong={!item.met} style={{ fontSize: 16 }}>
-                              {item.item}
-                            </Text>
-                            {item.note && (
-                              <div
-                                style={{
-                                  color: "#64748b",
-                                  fontSize: 16,
-                                  marginTop: 4,
-                                }}
-                              >
-                                {item.note}{" "}
-                                {!item.met && (
-                                  <Text type="danger">
-                                    (Trừ {item.deduction}đ)
-                                  </Text>
-                                )}
-                              </div>
+                        </>
+                      ),
+                    },
+                    {
+                      key: "observations",
+                      label: "Điểm mạnh & cải thiện",
+                      children: (
+                        <div className="analysis-review__observations">
+                          <div>
+                            <h3>
+                              <CheckCircleOutlined /> Điểm mạnh
+                            </h3>
+                            {observations(
+                              analysis.strengths,
+                              "Chưa ghi nhận điểm mạnh.",
                             )}
                           </div>
-                        </Space>
-                      </List.Item>
-                    )}
-                    locale={{ emptyText: "Không có tiêu chí kiểm tra" }}
-                  />
-                </Card>
-              </Col>
-
-              <Col xs={24} md={12}>
-                <Card
-                  title="Điểm mạnh & Cần cải thiện"
-                  className="evidence-analysis-card evidence-strength-card"
-                >
-                  <div style={{ marginBottom: 16 }}>
-                    <Text
-                      strong
-                      style={{
-                        color: "#10b981",
-                        textTransform: "uppercase",
-                        fontSize: 16,
-                      }}
-                    >
-                      Điểm mạnh
-                    </Text>
-                    <List
-                      size="small"
-                      dataSource={analysis.strengths || []}
-                      renderItem={(item) => (
-                        <List.Item
-                          style={{
-                            border: "none",
-                            padding: "4px 0",
-                            color: "#475569",
-                            fontSize: 16,
-                          }}
-                        >
-                          <span style={{ color: "#10b981", marginRight: 8 }}>
-                            ●
-                          </span>{" "}
-                          {item}
-                        </List.Item>
-                      )}
-                      locale={{ emptyText: "Không có điểm mạnh nổi bật" }}
-                    />
+                          <div>
+                            <h3>Cần cải thiện</h3>
+                            {observations(
+                              analysis.weaknesses,
+                              "Chưa ghi nhận nội dung cần cải thiện.",
+                            )}
+                          </div>
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
+              </section>
+              <aside className="analysis-review__context">
+                <section className="review-panel">
+                  <div className="review-section-heading">
+                    <h2>Nhiệm vụ liên quan</h2>
+                    {task && <StatusTag status={task.status} />}
                   </div>
-                  <div
-                    style={{ borderTop: "1px solid #f0f0f0", margin: "12px 0" }}
-                  />
-                  <div>
-                    <Text
-                      strong
-                      style={{
-                        color: "#f59e0b",
-                        textTransform: "uppercase",
-                        fontSize: 16,
-                      }}
-                    >
-                      Cần cải thiện
-                    </Text>
-                    <List
-                      size="small"
-                      dataSource={analysis.weaknesses || []}
-                      renderItem={(item) => (
-                        <List.Item
-                          style={{
-                            border: "none",
-                            padding: "4px 0",
-                            color: "#475569",
-                            fontSize: 16,
-                          }}
-                        >
-                          <span style={{ color: "#f59e0b", marginRight: 8 }}>
-                            ●
-                          </span>{" "}
-                          {item}
-                        </List.Item>
+                  {task ? (
+                    <>
+                      <h3>{task.title}</h3>
+                      <dl className="review-facts">
+                        <div>
+                          <dt>Mã công việc</dt>
+                          <dd>{task.work_catalog_code || "—"}</dd>
+                        </div>
+                        <div>
+                          <dt>Hạn xử lý</dt>
+                          <dd>{formatDate(task.deadline)}</dd>
+                        </div>
+                        <div>
+                          <dt>Hệ số quy đổi</dt>
+                          <dd>{task.conversion_factor ?? "—"}</dd>
+                        </div>
+                        <div>
+                          <dt>Người thực hiện</dt>
+                          <dd>
+                            {task.assignees
+                              ?.map((person) => person.full_name)
+                              .join(", ") || "—"}
+                          </dd>
+                        </div>
+                      </dl>
+                      {task.description && (
+                        <details className="review-details">
+                          <summary>Mô tả nhiệm vụ</summary>
+                          <p>{task.description}</p>
+                        </details>
                       )}
-                      locale={{ emptyText: "Không có điểm cần cải thiện" }}
-                    />
+                    </>
+                  ) : (
+                    <p className="review-muted">
+                      {taskError
+                        ? "Không tải được thông tin nhiệm vụ. Hãy thử tải lại trang."
+                        : "Minh chứng chưa gắn với nhiệm vụ."}
+                    </p>
+                  )}
+                </section>
+                <section className="review-panel analysis-review__document">
+                  <div className="review-section-heading">
+                    <div>
+                      <h2>
+                        <FileTextOutlined /> Nội dung trích xuất
+                      </h2>
+                      <p>Văn bản dùng làm căn cứ phân tích.</p>
+                    </div>
                   </div>
-                </Card>
-              </Col>
-            </Row>
-          </Space>
-        </Col>
-      </Row>
+                  {analysis.extracted_text ? (
+                    <pre>{analysis.extracted_text}</pre>
+                  ) : (
+                    <Empty
+                      image={Empty.PRESENTED_IMAGE_SIMPLE}
+                      description="Chưa có nội dung trích xuất"
+                    />
+                  )}
+                </section>
+              </aside>
+            </div>
+          </>
+        )
+      )}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import {
+  Alert,
   Button,
   Card,
   Col,
@@ -20,6 +21,7 @@ import {
   UploadOutlined,
 } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { evidenceApi } from "../api/evidenceApi";
 import { taskApi } from "../api/taskApi";
 import { useAuth } from "../contexts/AuthContext";
@@ -27,6 +29,8 @@ import EvidenceTable from "../components/EvidenceTable";
 
 /** Kết xuất thành phần giao diện và xử lý dữ liệu liên quan. */
 export default function EvidencesPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedTaskId = Number(searchParams.get("task_id"));
   const { user } = useAuth();
   const myId = user?.user_id;
   const canAssign =
@@ -54,7 +58,10 @@ export default function EvidencesPage() {
     if (!myId) return;
     setTableLoading(true);
     const requests = [
-      evidenceApi.list(canReview ? {} : { uploaded_by: myId }),
+      evidenceApi.list({
+        ...(canReview ? {} : { uploaded_by: myId }),
+        ...(selectedTaskId ? { task_id: selectedTaskId } : {}),
+      }),
       taskApi.list({ assigned_user_id: myId }),
     ];
     if (canAssign) requests.push(taskApi.list({ creator_id: myId }));
@@ -90,7 +97,13 @@ export default function EvidencesPage() {
 
   useEffect(() => {
     loadAll();
-  }, [myId]);
+  }, [myId, selectedTaskId]);
+
+  useEffect(() => {
+    if (myTasks.some((task) => task.id === selectedTaskId)) {
+      form.setFieldValue("task_id", selectedTaskId);
+    }
+  }, [selectedTaskId, myTasks, form]);
 
   // Gộp task + gắn nhãn, loại trùng id
   const allTaskOptions = useMemo(() => {
@@ -210,6 +223,19 @@ export default function EvidencesPage() {
           {canReview ? "minh chứng trong phạm vi xem" : "minh chứng của bạn"}
         </span>
       </div>
+
+      {selectedTaskId > 0 && (
+        <Alert
+          type="info"
+          showIcon
+          message={`Đang xem minh chứng của nhiệm vụ #${selectedTaskId}`}
+          action={
+            <Button size="small" onClick={() => setSearchParams({})}>
+              Xem tất cả
+            </Button>
+          }
+        />
+      )}
 
       <Card
         title="Nộp sản phẩm đầu ra"
