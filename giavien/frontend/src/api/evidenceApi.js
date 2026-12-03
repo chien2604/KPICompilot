@@ -1,6 +1,8 @@
 import { apiClient } from "./client";
 
 export const evidenceApi = {
+  download: (id) =>
+    apiClient.get(`/evidences/${id}/download`, { responseType: "blob" }).then((res) => res.data),
   list: (params) =>
     apiClient
       .get("/evidences", { params: { ...params, _t: Date.now() } })

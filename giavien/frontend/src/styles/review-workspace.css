@@ -107,6 +107,24 @@ body .page.review-workspace .ant-tabs .ant-tabs-ink-bar {
   font-size: 13px;
   line-height: 1.7;
 }
+
+.analysis-review__source {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+  margin-bottom: 16px;
+}
+.analysis-review__source > a:not(.ant-btn) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: #2563eb;
+  line-height: 1.7;
+}
+.analysis-review__source > .ant-btn {
+  max-width: 100%;
+}
 .review-warning {
   color: #b91c1c;
   font-size: 12px;

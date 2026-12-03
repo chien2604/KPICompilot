@@ -1,18 +1,106 @@
 from types import SimpleNamespace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import quote
 import unittest
 from unittest.mock import MagicMock, patch
 
 from db.models.tasks import TaskAssignment
 from db.models.evidences import TaskEvidence
 from api.routes import evidences
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from schemas.evidences import EvidenceReferenceCreate, EvidenceVerificationUpdate
 from services import evidence_service
 from services.evidence_service import EvidenceService
 from tests.test_task_workflow import workflow_task
+from tests.test_permissions import user
 
 
 class EvidenceSubmissionTest(unittest.TestCase):
+    def test_original_file_download_returns_bytes_and_filename(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "stored.pdf"
+            path.write_bytes(b"%PDF-1.4 original evidence")
+            item = self.source_evidence("FILE_UPLOAD")
+            item.file_path = str(path)
+            item.file_name = "Báo cáo.pdf"
+            database = MagicMock()
+            database.get.return_value = item
+            app = FastAPI()
+            app.include_router(evidences.router)
+            app.dependency_overrides[evidences.get_db] = lambda: database
+            app.dependency_overrides[evidences.get_current_user] = lambda: user(7, "UNIT_HEAD", department_id=10)
+            with patch.object(evidences, "get_settings", return_value=SimpleNamespace(upload_dir=Path(folder))), TestClient(app) as client:
+                response = client.get("/evidences/9/download")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.content, path.read_bytes())
+            self.assertEqual(response.headers["content-disposition"], "attachment; filename*=utf-8''" + quote(item.file_name))
+
+    def test_original_file_download_checks_department_permission(self):
+        database = MagicMock()
+        database.get.return_value = self.source_evidence("FILE_UPLOAD")
+        with self.assertRaises(HTTPException) as error:
+            evidences.download_evidence(9, database, user(8, "UNIT_HEAD", department_id=20))
+        self.assertEqual(error.exception.status_code, 403)
+
+    def test_original_file_download_rejects_missing_and_outside_files(self):
+        with TemporaryDirectory() as folder:
+            upload_dir = Path(folder) / "uploads"
+            upload_dir.mkdir()
+            outside = Path(folder) / "private.txt"
+            outside.write_text("private")
+            database = MagicMock()
+            item = self.source_evidence("FILE_UPLOAD")
+            database.get.return_value = item
+            with patch.object(evidences, "get_settings", return_value=SimpleNamespace(upload_dir=upload_dir)):
+                for path in (outside, upload_dir / "missing.pdf"):
+                    item.file_path = str(path)
+                    with self.subTest(path=path), self.assertRaises(HTTPException) as error:
+                        evidences.download_evidence(9, database, user(7, "UNIT_HEAD", department_id=10))
+                    self.assertEqual(error.exception.status_code, 404)
+
+    def source_evidence(self, source_type="EXTERNAL_LINK"):
+        return SimpleNamespace(
+            id=9, task_id=1, uploaded_by=53, file_name="Báo cáo nhân viên",
+            source_type=source_type,
+            file_path="https://example.test/documents/report?download=1" if source_type == "EXTERNAL_LINK" else "C:/private/uploads/report.pdf",
+            ai_relevance_score=None, ai_summary=None, ai_missing_points=None,
+            status="UPLOADED", extracted_text=None,
+            task=SimpleNamespace(department_id=10),
+        )
+
+    def test_analysis_returns_original_link_for_authorized_manager(self):
+        item = self.source_evidence()
+        database = MagicMock()
+        database.get.return_value = item
+        result = evidences.get_analysis(9, database, user(7, "UNIT_HEAD", department_id=10))
+        self.assertEqual(result["source_url"], item.file_path)
+        self.assertEqual(result["source_type"], "EXTERNAL_LINK")
+        self.assertEqual(result["file_name"], item.file_name)
+
+    def test_analysis_does_not_expose_local_file_path_as_url(self):
+        database = MagicMock()
+        database.get.return_value = self.source_evidence("FILE_UPLOAD")
+        result = evidences.get_analysis(9, database, user(7, "UNIT_HEAD", department_id=10))
+        self.assertIsNone(result["source_url"])
+        self.assertNotIn("file_path", result)
+
+    def test_other_department_cannot_read_source_link(self):
+        database = MagicMock()
+        database.get.return_value = self.source_evidence()
+        with self.assertRaises(HTTPException) as error:
+            evidences.get_analysis(9, database, user(8, "UNIT_HEAD", department_id=20))
+        self.assertEqual(error.exception.status_code, 403)
+
+    def test_external_link_without_text_is_not_sent_to_analyzer(self):
+        database = MagicMock()
+        database.get.return_value = self.source_evidence()
+        with patch.object(evidences, "EvidenceService") as service, self.assertRaises(HTTPException) as error:
+            evidences.analyze_evidence(9, database, user(7, "UNIT_HEAD", department_id=10))
+        self.assertEqual(error.exception.status_code, 409)
+        service.assert_not_called()
+
     def service(self):
         task = workflow_task("IN_PROGRESS", "VERIFIED")
         database = MagicMock()

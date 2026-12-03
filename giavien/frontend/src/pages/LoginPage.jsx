@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { Alert, Button, Form, Input, Spin, Modal, message } from "antd";
+import { Alert, Button, Form, Input, Modal, message } from "antd";
 import {
   ArrowRightOutlined,
   CheckCircleFilled,
   LockOutlined,
   MailOutlined,
-  SafetyCertificateOutlined,
 } from "@ant-design/icons";
 import { useAuth } from "../contexts/AuthContext";
 import { authApi } from "../api/authApi";
 import BrandMark from "../components/BrandMark";
+import "../styles/login.css";
 
 /** Hiển thị biểu mẫu đăng nhập bằng email và mật khẩu. */
 export default function LoginPage() {
@@ -68,7 +68,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="login-page">
+    <div className="login-page login-page--civic">
       <div className="login-ambient" aria-hidden="true">
         <span className="login-ambient__orb login-ambient__orb--one" />
         <span className="login-ambient__orb login-ambient__orb--two" />
@@ -82,8 +82,12 @@ export default function LoginPage() {
               <BrandMark title="Biểu trưng KPI Copilot Gia Viên" />
             </span>
             <span>
-              <strong>UBND PHƯỜNG GIA VIÊN</strong>
-              <small>Phường Gia Viên</small>
+              <strong>
+                UBND PHƯỜNG
+                <br />
+                GIA VIÊN
+              </strong>
+              <small>KPI Copilot · Nền tảng điều hành số</small>
             </span>
           </div>
           <div className="login-story__content">
@@ -114,20 +118,24 @@ export default function LoginPage() {
 
         <section className="login-card" aria-labelledby="login-heading">
           <div className="login-card__mobile-brand">
-            <BrandMark title="Biểu trưng KPI Copilot Gia Viên" />
+            <span className="login-story__mark">
+              <BrandMark title="Biểu trưng KPI Copilot Gia Viên" />
+            </span>
+            <strong>
+              UBND PHƯỜNG
+              <br />
+              GIA VIÊN
+            </strong>
           </div>
-          <span className="login-agency">CỔNG ĐĂNG NHẬP CÁN BỘ</span>
-          <h1 id="login-heading" className="login-title">
-            Chào mừng trở lại
-          </h1>
-          <p className="login-subtitle">
-            Đăng nhập bằng tài khoản công vụ để tiếp tục công việc.
-          </p>
-
-          <div className="login-secure-note">
-            <SafetyCertificateOutlined />
-            <span>Phiên đăng nhập được bảo vệ an toàn</span>
-          </div>
+          <header className="login-card__heading">
+            <span className="login-agency">CỔNG ĐĂNG NHẬP CÁN BỘ</span>
+            <h1 id="login-heading" className="login-title">
+              Chào mừng trở lại
+            </h1>
+            <p className="login-subtitle">
+              Đăng nhập bằng tài khoản công vụ để tiếp tục công việc.
+            </p>
+          </header>
 
           <Form
             id="login-form"
@@ -135,6 +143,8 @@ export default function LoginPage() {
             layout="vertical"
             onFinish={handleSubmit}
             requiredMark={false}
+            disabled={loading}
+            aria-busy={loading}
           >
             <Form.Item
               name="email"
@@ -147,9 +157,12 @@ export default function LoginPage() {
               <Input
                 id="login-email"
                 prefix={<MailOutlined />}
-                placeholder="tenban@giavien.gov.vn"
+                placeholder="Nhập email công vụ"
                 size="large"
                 autoComplete="email"
+                inputMode="email"
+                autoCapitalize="none"
+                autoCorrect="off"
               />
             </Form.Item>
 
@@ -169,7 +182,7 @@ export default function LoginPage() {
 
             {error && (
               <Form.Item className="login-error">
-                <Alert type="error" message={error} showIcon />
+                <Alert type="error" message={error} showIcon role="alert" />
               </Form.Item>
             )}
 
@@ -181,20 +194,23 @@ export default function LoginPage() {
                 size="large"
                 block
                 loading={loading}
-                icon={loading ? <Spin size="small" /> : null}
+                aria-busy={loading}
               >
-                <span>Đăng nhập</span>
+                <span>{loading ? "Đang đăng nhập…" : "Đăng nhập"}</span>
                 {!loading && <ArrowRightOutlined />}
               </Button>
             </Form.Item>
 
             <div className="login-help">
-              <span>Bạn gặp vấn đề với mật khẩu?</span>
+              <span>Hỗ trợ tài khoản</span>
               <Button type="link" onClick={() => setIsModalOpen(true)}>
                 Đổi mật khẩu
               </Button>
             </div>
           </Form>
+          <p className="login-card__footer">
+            KPI Copilot · UBND phường Gia Viên
+          </p>
         </section>
       </main>
 
@@ -225,7 +241,7 @@ export default function LoginPage() {
               { type: "email", message: "Email không hợp lệ" },
             ]}
           >
-            <Input placeholder="Ví dụ: canbo@giavien.gov.vn" />
+            <Input placeholder="Nhập email công vụ" />
           </Form.Item>
 
           <Form.Item
